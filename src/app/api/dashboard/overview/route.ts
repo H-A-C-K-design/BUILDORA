@@ -1,0 +1,106 @@
+import { requireAuthenticatedUser } from "@/lib/auth/session";
+import { getAdminDb } from "@/lib/firebase/admin";
+import { listUserProjects, type FirestoreAgentTask } from "@/lib/db/firestore-store";
+import { handleApiError, jsonOk } from "@/lib/api/responses";
+import { getEnvHealth } from "@/lib/env";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const user = await requireAuthenticatedUser();
+    const env = getEnvHealth();
+    const db = getAdminDb();
+
+    const [projects, tasksSnap, deploysSnap, usageSnap, findingsSnap] =
+      await Promise.all([
+        listUserProjects(user.id),
+        db.collection("agent_tasks").where("user_id", "==", user.id).get(),
+        db.collection("deployments").where("user_id", "==", user.id).get(),
+        db.collection("usage_records").where("user_id", "==", user.id).get(),
+        db.collection("security_findings").where("user_id", "==", user.id).get(),
+      ]);
+
+    const projectNameMap = new Map(projects.map((p) => [p.id, p.name]));
+
+    const activities = tasksSnap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<FirestoreAgentTask, "id">),
+      }))
+      .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))
+      .slice(0, 12)
+      .map((a) => ({
+        ...a,
+        project_name: a.project_name || projectNameMap.get(a.project_id) || "Project",
+      }));
+
+    const deployments = deploysSnap.docs
+      .map((d) => {
+        const raw = d.data() as {
+          project_id: string;
+          provider: string;
+          environment: string;
+          status: string;
+          deployment_url: string | null;
+          created_at: string;
+        };
+        return {
+          id: d.id,
+          project_id: raw.project_id,
+          project_name: projectNameMap.get(raw.project_id) || "Project",
+          provider: raw.provider,
+          environment: raw.environment,
+          status: raw.status,
+          deployment_url: raw.deployment_url ?? null,
+          created_at: raw.created_at,
+        };
+      })
+      .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))
+      .slice(0, 8);
+
+    let totalTokens = 0;
+    let creditsSpent = 0;
+    usageSnap.docs.forEach((d) => {
+      const u = d.data() as { total_tokens?: number; credits_delta?: number };
+      totalTokens += u.total_tokens ?? 0;
+      creditsSpent += u.credits_delta ?? 0;
+    });
+
+    let openCritical = 0;
+    let openHigh = 0;
+    let totalOpen = 0;
+    findingsSnap.docs.forEach((d) => {
+      const f = d.data() as { status?: string; severity?: string };
+      if (f.status === "open") {
+        totalOpen += 1;
+        if (f.severity === "critical") openCritical += 1;
+        if (f.severity === "high") openHigh += 1;
+      }
+    });
+
+    return jsonOk({
+      user,
+      env,
+      projects: projects.map((p) => ({
+        ...p,
+        fileCount: p.file_count ?? 0,
+      })),
+      activities,
+      deployments,
+      usage: {
+        totalTokens,
+        totalRequests: usageSnap.size,
+        creditsSpent,
+        creditsRemaining: user.creditsRemaining,
+      },
+      securitySummary: {
+        openCritical,
+        openHigh,
+        totalOpen,
+      },
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

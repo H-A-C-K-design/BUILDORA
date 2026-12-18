@@ -1,0 +1,96 @@
+export const ALLOWED_GEMINI_MODELS = [
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gemini-4-carbon",
+  "gemini-3.5-flash-lite",
+] as const;
+
+export const ALLOWED_OPENAI_MODELS = [
+  "gpt-4o",
+  "gpt-4.1",
+  "o4-mini",
+] as const;
+
+export const ALLOWED_ANTHROPIC_MODELS = [
+  "claude-sonnet-5-5",
+  "claude-opus-5-5",
+  "claude-haiku-5-5",
+  "claude-sonnet-4-6",
+  "claude-opus-4-6",
+  "claude-haiku-4-5-20251001",
+  "claude-sonnet-4-5",
+  "claude-opus-4-1",
+  "claude-haiku-4-5",
+] as const;
+
+export const SELECTABLE_MODEL_OPTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+  detailedLabel: string;
+}> = [
+  {
+    id: "gemini-4-hydrogen",
+    label: "gemini-4-hydrogen",
+    detailedLabel: "gemini-4-hydrogen (Balanced Default)",
+  },
+  {
+    id: "gemini-4-neon",
+    label: "gemini-4-neon",
+    detailedLabel: "gemini-4-neon (Fast Frontier)",
+  },
+  {
+    id: "gemini-4-carbon",
+    label: "gemini-4-carbon",
+    detailedLabel: "gemini-4-carbon (Deep Reasoning & Audits)",
+  },
+  {
+    id: "gemini-3.5-flash-lite",
+    label: "gemini-3.5-flash-lite",
+    detailedLabel: "gemini-3.5-flash-lite (High Throughput)",
+  },
+  { id: "gpt-4.1", label: "gpt-4.1", detailedLabel: "gpt-4.1 (OpenAI)" },
+  { id: "gpt-4o", label: "gpt-4o", detailedLabel: "gpt-4o (OpenAI)" },
+  {
+    id: "claude-sonnet-5-5",
+    label: "claude-sonnet-5-5",
+    detailedLabel: "claude-sonnet-5-5 (Anthropic)",
+  },
+  {
+    id: "claude-opus-5-5",
+    label: "claude-opus-5-5",
+    detailedLabel: "claude-opus-5-5 (Anthropic)",
+  },
+  {
+    id: "claude-sonnet-4-6",
+    label: "claude-sonnet-4-6",
+    detailedLabel: "claude-sonnet-4-6 (Anthropic)",
+  },
+  {
+    id: "claude-opus-4-6",
+    label: "claude-opus-4-6",
+    detailedLabel: "claude-opus-4-6 (Anthropic)",
+  },
+];
+
+export function normalizeModelId(requested?: string | null): {
+  provider: "gemini" | "openai" | "anthropic";
+  model: string;
+} {
+  const raw = (requested ?? "gemini-4-hydrogen").trim();
+  if ((ALLOWED_OPENAI_MODELS as readonly string[]).includes(raw)) {
+    return { provider: "openai", model: raw };
+  }
+  if ((ALLOWED_ANTHROPIC_MODELS as readonly string[]).includes(raw) || raw.startsWith("claude-")) {
+    return {
+      provider: "anthropic",
+      model: (ALLOWED_ANTHROPIC_MODELS as readonly string[]).includes(raw)
+        ? raw
+        : "claude-sonnet-4-6",
+    };
+  }
+  if ((ALLOWED_GEMINI_MODELS as readonly string[]).includes(raw)) {
+    return { provider: "gemini", model: raw };
+  }
+  // Substitute deprecated Gemini 1.x / 2.x model names automatically per SDK standard
+  return { provider: "gemini", model: "gemini-4-hydrogen" };
+}

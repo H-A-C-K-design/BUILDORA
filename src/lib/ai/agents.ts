@@ -1,0 +1,1089 @@
+import { getAdminDb } from "@/lib/firebase/admin";
+import {
+  createProjectVersionSnapshot,
+  deleteProjectFile,
+  getOwnedProject,
+  listProjectFiles,
+  nowIso,
+  recordAiUsage,
+  upsertProjectFile,
+} from "@/lib/db/firestore-store";
+import {
+  runTextModel,
+  streamTextModel,
+  type MultimodalAttachment,
+} from "@/lib/ai/client";
+import { bundleProjectPreview } from "@/lib/preview/bundler";
+import {
+  computeOverallRisk,
+  runStaticSecurityScan,
+  type ProjectFileInput,
+  type SecurityFindingDraft,
+} from "@/lib/security/scanner";
+import { detectLanguageFromPath } from "@/lib/projects/templates";
+
+export type AgentName =
+  | "Planner"
+  | "Frontend"
+  | "Backend"
+  | "Database"
+  | "Testing"
+  | "Security";
+
+export interface GeneratedFileChange {
+  path: string;
+  language?: string;
+  content: string;
+  action: "upsert" | "delete";
+}
+
+export interface AgentStreamEvent {
+  type:
+    | "agent.status"
+    | "plan.ready"
+    | "token"
+    | "file.updated"
+    | "version.created"
+    | "test.result"
+    | "security.result"
+    | "done"
+    | "error";
+  data: Record<string, unknown>;
+}
+
+function extractJsonObject(raw: string): Record<string, unknown> {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  try {
+    return JSON.parse(candidate) as Record<string, unknown>;
+  } catch {
+    const start = candidate.indexOf("{");
+    const end = candidate.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
+    }
+    throw new Error("Model output did not contain valid JSON.");
+  }
+}
+
+async function recordAgentTask(opts: {
+  projectId: string;
+  projectName: string;
+  userId: string;
+  conversationId: string | null;
+  agentName: AgentName;
+  status: "running" | "completed" | "failed";
+  summary: string;
+  output?: Record<string, unknown>;
+  errorMessage?: string;
+  durationMs?: number;
+  existingTaskId?: string;
+}): Promise<string> {
+  const db = getAdminDb();
+  const ts = nowIso();
+  if (opts.existingTaskId) {
+    await db
+      .collection("agent_tasks")
+      .doc(opts.existingTaskId)
+      .update({
+        status: opts.status,
+        summary: opts.summary,
+        output: opts.output ?? {},
+        error_message: opts.errorMessage ?? null,
+        duration_ms: opts.durationMs ?? null,
+        completed_at: opts.status === "completed" || opts.status === "failed" ? ts : null,
+      });
+    return opts.existingTaskId;
+  }
+
+  const ref = await db.collection("agent_tasks").add({
+    project_id: opts.projectId,
+    project_name: opts.projectName,
+    user_id: opts.userId,
+    conversation_id: opts.conversationId,
+    agent_name: opts.agentName,
+    status: opts.status,
+    summary: opts.summary,
+    output: opts.output ?? {},
+    error_message: opts.errorMessage ?? null,
+    duration_ms: opts.durationMs ?? null,
+    created_at: ts,
+    completed_at: opts.status === "completed" || opts.status === "failed" ? ts : null,
+  });
+  return ref.id;
+}
+
+/**
+ * Orchestrates the 6 Buildora Specialized Agents against Cloud Firestore persistence:
+ * Planner -> Database -> Backend -> Frontend (streaming) -> Testing -> Security.
+ */
+export async function* orchestrateBuildWorkflow(opts: {
+  userId: string;
+  projectId: string;
+  conversationId: string;
+  prompt: string;
+  requestedModel?: string | null;
+  attachments?: MultimodalAttachment[];
+  previousInteractionId?: string | null;
+  onlyAgent?: AgentName;
+  signal?: AbortSignal;
+}): AsyncGenerator<AgentStreamEvent> {
+  const db = getAdminDb();
+  const project = await getOwnedProject(opts.projectId, opts.userId);
+  if (!project) {
+    throw new Error("Project not found.");
+  }
+
+  const existingFilesRaw = await listProjectFiles(opts.projectId);
+  const existingFiles: ProjectFileInput[] = existingFilesRaw.map((f) => ({
+    path: f.path,
+    language: f.language,
+    content: f.content,
+  }));
+  const isFollowUp = existingFiles.length > 0;
+  const modelToUse = opts.requestedModel || project.preferred_model;
+
+  const existingFilesContext =
+    existingFiles.length === 0
+      ? "No existing files in workspace yet (new build)."
+      : existingFiles
+          .map(
+            (f) =>
+              `FILE: ${f.path} (${f.language})\n\`\`\`\n${f.content.slice(0, 6000)}\n\`\`\``
+          )
+          .join("\n\n");
+
+  let totalTokensUsed = 0;
+  let finalModelUsed = modelToUse;
+  let nextInteractionId: string | null = opts.previousInteractionId ?? null;
+  let finalAssistantSummary = "Build cycle completed.";
+  let finalChangedPaths: string[] = [];
+
+  // STEP 1: PLANNER AGENT
+  let plan: Record<string, unknown> = {};
+  if (!opts.onlyAgent || opts.onlyAgent === "Planner") {
+    const t0 = Date.now();
+    const taskId = await recordAgentTask({
+      projectId: opts.projectId,
+      projectName: project.name,
+      userId: opts.userId,
+      conversationId: opts.conversationId,
+      agentName: "Planner",
+      status: "running",
+      summary: "Analyzing requirements and planning architecture...",
+    });
+    yield {
+      type: "agent.status",
+      data: {
+        agent: "Planner",
+        status: "running",
+        summary: "Analyzing requirements and planning architecture...",
+      },
+    };
+
+    try {
+      const plannerResp = await runTextModel({
+        userId: opts.userId,
+        requestedModel: modelToUse,
+        systemInstruction:
+          "You are the Buildora Planner Agent. Analyze the user's request and existing files. Return strict JSON describing the architecture plan, pages, APIs, collections/tables needed, and exact file paths to create or modify. If existing files exist, prefer targeted incremental modifications over regenerating everything.",
+        prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference}, Auth required: ${project.auth_required})
+User Request: ${opts.prompt}
+
+Existing Workspace Files:
+${existingFilesContext}`,
+        attachments: opts.attachments,
+        jsonSchema: {
+          type: "object",
+          properties: {
+            summary: { type: "string" },
+            isIncrementalModification: { type: "boolean" },
+            pages: { type: "array", items: { type: "string" } },
+            apis: { type: "array", items: { type: "string" } },
+            databaseTables: { type: "array", items: { type: "string" } },
+            dependencies: { type: "array", items: { type: "string" } },
+            filesToWrite: { type: "array", items: { type: "string" } },
+          },
+          required: [
+            "summary",
+            "isIncrementalModification",
+            "pages",
+            "apis",
+            "databaseTables",
+            "filesToWrite",
+          ],
+        },
+        signal: opts.signal,
+      });
+
+      totalTokensUsed += plannerResp.totalTokens;
+      finalModelUsed = plannerResp.modelUsed;
+      plan = extractJsonObject(plannerResp.text);
+
+      await recordAiUsage({
+        userId: opts.userId,
+        projectId: opts.projectId,
+        actionType: "agent_planner",
+        model: plannerResp.modelUsed,
+        promptTokens: plannerResp.promptTokens,
+        completionTokens: plannerResp.completionTokens,
+        totalTokens: plannerResp.totalTokens,
+      });
+
+      await recordAgentTask({
+        projectId: opts.projectId,
+        projectName: project.name,
+        userId: opts.userId,
+        conversationId: opts.conversationId,
+        agentName: "Planner",
+        status: "completed",
+        summary: String(plan.summary ?? "Architecture plan ready"),
+        output: plan,
+        durationMs: Date.now() - t0,
+        existingTaskId: taskId,
+      });
+
+      yield {
+        type: "agent.status",
+        data: {
+          agent: "Planner",
+          status: "completed",
+          summary: String(plan.summary ?? "Architecture plan ready"),
+          plan,
+        },
+      };
+      yield { type: "plan.ready", data: { plan } };
+      if (opts.onlyAgent === "Planner") {
+        yield { type: "done", data: { summary: plan.summary, plan } };
+        return;
+      }
+    } catch (err) {
+      await recordAgentTask({
+        projectId: opts.projectId,
+        projectName: project.name,
+        userId: opts.userId,
+        conversationId: opts.conversationId,
+        agentName: "Planner",
+        status: "failed",
+        summary: "Planner agent failed",
+        errorMessage: err instanceof Error ? err.message : "Planner error",
+        durationMs: Date.now() - t0,
+        existingTaskId: taskId,
+      });
+      throw err;
+    }
+  }
+
+  // STEP 2: DATABASE AGENT
+  const needsDatabaseWork =
+    opts.onlyAgent === "Database" ||
+    (!opts.onlyAgent &&
+      ((Array.isArray(plan.databaseTables) && plan.databaseTables.length > 0) ||
+        /database|firestore|sql|table|collection|schema|auth|login|register|user|student|postgres|supabase|firebase/i.test(
+          opts.prompt
+        )));
+
+  let generatedSchemaText = "";
+  if (needsDatabaseWork) {
+    const t0 = Date.now();
+    const taskId = await recordAgentTask({
+      projectId: opts.projectId,
+      projectName: project.name,
+      userId: opts.userId,
+      conversationId: opts.conversationId,
+      agentName: "Database",
+      status: "running",
+      summary: "Designing database collections, schemas, relationships, and rules...",
+    });
+    yield {
+      type: "agent.status",
+      data: {
+        agent: "Database",
+        status: "running",
+        summary: "Designing database collections, schemas, relationships, and rules...",
+      },
+    };
+
+    try {
+      const dbResp = await runTextModel({
+        userId: opts.userId,
+        requestedModel: modelToUse,
+        systemInstruction:
+          "You are the Buildora Database Agent. Return strict JSON containing schema definitions (`migrationSql` for SQL/PostgreSQL OR `firestoreSchema` JSON/rules when Firestore is selected), an array of collection/table names (`tables`), and `summary`. Never include destructive DROP statements unless explicitly requested.",
+        prompt: `Project: ${project.name} (Preferred DB: ${project.database_preference})
+User Request: ${opts.prompt}
+Planned Collections/Tables: ${JSON.stringify(plan.databaseTables ?? [])}
+Existing Schema Files:
+${
+  existingFiles
+    .filter((f) => f.path.endsWith(".sql") || f.path.endsWith(".rules"))
+    .map((f) => `${f.path}:\n${f.content}`)
+    .join("\n\n") || "None"
+}`,
+        jsonSchema: {
+          type: "object",
+          properties: {
+            summary: { type: "string" },
+            tables: { type: "array", items: { type: "string" } },
+            migrationSql: { type: "string" },
+          },
+          required: ["summary", "tables", "migrationSql"],
+        },
+        signal: opts.signal,
+      });
+
+      totalTokensUsed += dbResp.totalTokens;
+      const dbJson = extractJsonObject(dbResp.text);
+      generatedSchemaText = String(dbJson.migrationSql ?? "");
+
+      if (generatedSchemaText.trim()) {
+        const schemaPath =
+          project.database_preference.toLowerCase().includes("firestore") ||
+          project.database_preference.toLowerCase().includes("firebase")
+            ? "db/firestore-schema.sql"
+            : "db/schema.sql";
+        await upsertProjectFile({
+          projectId: opts.projectId,
+          userId: opts.userId,
+          path: schemaPath,
+          language: "sql",
+          content: generatedSchemaText,
+        });
+        yield {
+          type: "file.updated",
+          data: { path: schemaPath, language: "sql", action: "upsert" },
+        };
+
+        // Stage proposed migration on linked database connections
+        const connsSnap = await db
+          .collection("database_connections")
+          .where("project_id", "==", opts.projectId)
+          .get();
+        for (const cDoc of connsSnap.docs) {
+          const existingMigs = (cDoc.data().proposed_migrations as unknown[]) || [];
+          await cDoc.ref.update({
+            proposed_migrations: [
+              ...existingMigs,
+              {
+                id: `mig_${Date.now()}`,
+                createdAt: nowIso(),
+                summary: String(dbJson.summary ?? "Schema migration proposal"),
+                sql: generatedSchemaText,
+                applied: false,
+              },
+            ],
+            updated_at: nowIso(),
+          });
+        }
+      }
+
+      await recordAiUsage({
+        userId: opts.userId,
+        projectId: opts.projectId,
+        actionType: "agent_database",
+        model: dbResp.modelUsed,
+        promptTokens: dbResp.promptTokens,
+        completionTokens: dbResp.completionTokens,
+        totalTokens: dbResp.totalTokens,
+      });
+
+      await recordAgentTask({
+        projectId: opts.projectId,
+        projectName: project.name,
+        userId: opts.userId,
+        conversationId: opts.conversationId,
+        agentName: "Database",
+        status: "completed",
+        summary: String(dbJson.summary ?? "Database schema generated"),
+        output: dbJson,
+        durationMs: Date.now() - t0,
+        existingTaskId: taskId,
+      });
+
+      yield {
+        type: "agent.status",
+        data: {
+          agent: "Database",
+          status: "completed",
+          summary: String(dbJson.summary ?? "Database schema generated"),
+          output: dbJson,
+        },
+      };
+
+      if (opts.onlyAgent === "Database") {
+        yield { type: "done", data: { summary: dbJson.summary, db: dbJson } };
+        return;
+      }
+    } catch (err) {
+      await recordAgentTask({
+        projectId: opts.projectId,
+        projectName: project.name,
+        userId: opts.userId,
+        conversationId: opts.conversationId,
+        agentName: "Database",
+        status: "failed",
+        summary: "Database agent failed",
+        errorMessage: err instanceof Error ? err.message : "Database agent error",
+        durationMs: Date.now() - t0,
+        existingTaskId: taskId,
+      });
+      throw err;
+    }
+  }
+
+  // STEP 3 & 4: BACKEND + FRONTEND STREAMING GENERATION
+  if (!opts.onlyAgent || opts.onlyAgent === "Frontend" || opts.onlyAgent === "Backend") {
+    const activeAgent: AgentName = opts.onlyAgent === "Backend" ? "Backend" : "Frontend";
+    const t0 = Date.now();
+
+    const backendTaskId =
+      !opts.onlyAgent || opts.onlyAgent === "Backend"
+        ? await recordAgentTask({
+            projectId: opts.projectId,
+            projectName: project.name,
+            userId: opts.userId,
+            conversationId: opts.conversationId,
+            agentName: "Backend",
+            status: "running",
+            summary: "Generating API handlers and service logic...",
+          })
+        : null;
+
+    if (backendTaskId) {
+      yield {
+        type: "agent.status",
+        data: {
+          agent: "Backend",
+          status: "running",
+          summary: "Generating API handlers and service logic...",
+        },
+      };
+    }
+
+    const frontendTaskId =
+      !opts.onlyAgent || opts.onlyAgent === "Frontend"
+        ? await recordAgentTask({
+            projectId: opts.projectId,
+            projectName: project.name,
+            userId: opts.userId,
+            conversationId: opts.conversationId,
+            agentName: "Frontend",
+            status: "running",
+            summary: isFollowUp
+              ? "Applying targeted incremental edits to existing project..."
+              : "Building responsive UI components and application logic...",
+          })
+        : null;
+
+    if (frontendTaskId) {
+      yield {
+        type: "agent.status",
+        data: {
+          agent: "Frontend",
+          status: "running",
+          summary: isFollowUp
+            ? "Applying targeted incremental edits to existing project..."
+            : "Building responsive UI components and application logic...",
+        },
+      };
+    }
+
+    const systemPrompt = `You are the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
+Your output MUST follow this exact structured format so our server writes real files to Cloud Firestore and compiles them in esbuild for live browser preview:
+
+1. Start with a concise human-readable explanation of what you are building or modifying (2-5 sentences).
+2. Then output each created or modified file using explicit XML-like file tags:
+<buildora_file path="src/App.tsx" action="upsert">
+// complete valid TypeScript/React/CSS/API/SQL code here
+</buildora_file>
+
+CRITICAL ENGINEERING RULES:
+- For React/UI applications, ALWAYS ensure "src/App.tsx" exists and exports a default React component (using React hooks and lucide-react icons or Tailwind CSS utility classes) so the live sandboxed esbuild preview renders the complete interactive application cleanly.
+- You may split components into "src/components/..." and import them with relative paths (e.g. "./components/Navbar") or "@/components/..." and create backend API handlers under "src/app/api/.../route.ts" when backend logic is requested.
+- Only use packages available in standard browser React + lucide-react + Tailwind CSS inside frontend UI components so the live preview executes cleanly without broken imports.
+- If existing files exist (${isFollowUp ? "FOLLOW-UP MODIFICATION MODE" : "INITIAL GENERATION MODE"}), ONLY emit <buildora_file> blocks for files you are adding or modifying — preserve all untouched files!
+- NEVER embed real or fake secrets/passwords in source code.
+- Write complete, working code inside every <buildora_file> block.`;
+
+    const fullUserPrompt = `Project Name: ${project.name}
+Application Type: ${project.application_type}
+Framework: ${project.framework}
+Database Preference: ${project.database_preference}
+Auth Required: ${project.auth_required}
+
+User Request:
+${opts.prompt}
+
+Architecture Plan:
+${JSON.stringify(plan, null, 2)}
+
+${generatedSchemaText ? `Generated Schema:\n${generatedSchemaText}\n` : ""}
+
+Current Project Files in Firestore:
+${existingFilesContext}`;
+
+    let fullAssistantResponse = "";
+    try {
+      for await (const chunk of streamTextModel({
+        userId: opts.userId,
+        requestedModel: modelToUse,
+        systemInstruction: systemPrompt,
+        prompt: fullUserPrompt,
+        attachments: opts.attachments,
+        previousInteractionId: opts.previousInteractionId,
+        signal: opts.signal,
+      })) {
+        if (chunk.type === "delta") {
+          yield { type: "token", data: { text: chunk.text } };
+        } else if (chunk.type === "completed") {
+          fullAssistantResponse = chunk.fullText;
+          nextInteractionId = chunk.interactionId;
+          finalModelUsed = chunk.modelUsed;
+          totalTokensUsed += chunk.totalTokens;
+
+          await recordAiUsage({
+            userId: opts.userId,
+            projectId: opts.projectId,
+            actionType: `agent_${activeAgent.toLowerCase()}`,
+            model: chunk.modelUsed,
+            promptTokens: chunk.promptTokens,
+            completionTokens: chunk.completionTokens,
+            totalTokens: chunk.totalTokens,
+          });
+        }
+      }
+
+      const fileRegex =
+        /<buildora_file\s+path=["']([^"']+)["'](?:\s+action=["'](upsert|delete)["'])?\s*>([\s\S]*?)<\/buildora_file>/gi;
+      const changedFiles: GeneratedFileChange[] = [];
+      let match: RegExpExecArray | null;
+
+      while ((match = fileRegex.exec(fullAssistantResponse)) !== null) {
+        const filePath = match[1].trim().replace(/^\/+/, "");
+        const action = (match[2] === "delete" ? "delete" : "upsert") as "upsert" | "delete";
+        let content = match[3].replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+        const fenceMatch = content.match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
+        if (fenceMatch) content = fenceMatch[1];
+
+        if (action === "delete") {
+          await deleteProjectFile(opts.projectId, filePath);
+        } else {
+          await upsertProjectFile({
+            projectId: opts.projectId,
+            userId: opts.userId,
+            path: filePath,
+            language: detectLanguageFromPath(filePath),
+            content,
+          });
+        }
+
+        changedFiles.push({
+          path: filePath,
+          language: detectLanguageFromPath(filePath),
+          content,
+          action,
+        });
+        yield {
+          type: "file.updated",
+          data: {
+            path: filePath,
+            language: detectLanguageFromPath(filePath),
+            action,
+          },
+        };
+      }
+
+      if (backendTaskId) {
+        await recordAgentTask({
+          projectId: opts.projectId,
+          projectName: project.name,
+          userId: opts.userId,
+          conversationId: opts.conversationId,
+          agentName: "Backend",
+          status: "completed",
+          summary: `Processed backend & API contracts (${changedFiles.filter((f) => f.path.includes("api")).length} API files).`,
+          output: {
+            changedApiFiles: changedFiles
+              .filter((f) => f.path.includes("api"))
+              .map((f) => f.path),
+          },
+          durationMs: Date.now() - t0,
+          existingTaskId: backendTaskId,
+        });
+        yield {
+          type: "agent.status",
+          data: { agent: "Backend", status: "completed", summary: "Backend handlers processed." },
+        };
+      }
+
+      if (frontendTaskId) {
+        await recordAgentTask({
+          projectId: opts.projectId,
+          projectName: project.name,
+          userId: opts.userId,
+          conversationId: opts.conversationId,
+          agentName: "Frontend",
+          status: "completed",
+          summary: `Updated ${changedFiles.length} workspace file(s).`,
+          output: { changedFiles: changedFiles.map((f) => f.path) },
+          durationMs: Date.now() - t0,
+          existingTaskId: frontendTaskId,
+        });
+        yield {
+          type: "agent.status",
+          data: {
+            agent: "Frontend",
+            status: "completed",
+            summary: `Updated ${changedFiles.length} workspace file(s).`,
+          },
+        };
+      }
+
+      if (changedFiles.length > 0) {
+        const snap = await createProjectVersionSnapshot({
+          projectId: opts.projectId,
+          userId: opts.userId,
+          label: `AI Build`,
+          commitMessage: opts.prompt.slice(0, 140),
+          snapshotType: "auto",
+        });
+        yield {
+          type: "version.created",
+          data: { versionNumber: snap.version_number, fileCount: snap.file_count },
+        };
+      }
+
+      await db.collection("projects").doc(opts.projectId).update({
+        status: "ready",
+        preview_url: `/preview/${opts.projectId}`,
+        last_activity_at: nowIso(),
+        updated_at: nowIso(),
+      });
+
+      if (nextInteractionId) {
+        await db.collection("conversations").doc(opts.conversationId).update({
+          last_interaction_id: nextInteractionId,
+          updated_at: nowIso(),
+        });
+      }
+
+      const cleanSummaryText =
+        fullAssistantResponse
+          .replace(/<buildora_file[\s\S]*?<\/buildora_file>/gi, "")
+          .trim() ||
+        `Updated ${changedFiles.length} file(s): ${changedFiles.map((f) => f.path).join(", ")}`;
+
+      if (opts.onlyAgent === "Frontend" || opts.onlyAgent === "Backend") {
+        yield {
+          type: "done",
+          data: {
+            assistantText: cleanSummaryText,
+            changedFiles: changedFiles.map((f) => f.path),
+            modelUsed: finalModelUsed,
+            totalTokens: totalTokensUsed,
+          },
+        };
+        return;
+      }
+
+      finalAssistantSummary = cleanSummaryText;
+      finalChangedPaths = changedFiles.map((f) => f.path);
+    } catch (err) {
+      if (backendTaskId) {
+        await recordAgentTask({
+          projectId: opts.projectId,
+          projectName: project.name,
+          userId: opts.userId,
+          conversationId: opts.conversationId,
+          agentName: "Backend",
+          status: "failed",
+          summary: "Generation interrupted",
+          errorMessage: err instanceof Error ? err.message : "Error",
+          durationMs: Date.now() - t0,
+          existingTaskId: backendTaskId,
+        });
+      }
+      if (frontendTaskId) {
+        await recordAgentTask({
+          projectId: opts.projectId,
+          projectName: project.name,
+          userId: opts.userId,
+          conversationId: opts.conversationId,
+          agentName: "Frontend",
+          status: "failed",
+          summary: "Generation interrupted",
+          errorMessage: err instanceof Error ? err.message : "Error",
+          durationMs: Date.now() - t0,
+          existingTaskId: frontendTaskId,
+        });
+      }
+      throw err;
+    }
+  }
+
+  const currentFilesRaw = await listProjectFiles(opts.projectId);
+  const currentFiles: ProjectFileInput[] = currentFilesRaw.map((f) => ({
+    path: f.path,
+    language: f.language,
+    content: f.content,
+  }));
+
+  // STEP 5: TESTING AGENT
+  if (!opts.onlyAgent || opts.onlyAgent === "Testing") {
+    const t0 = Date.now();
+    const taskId = await recordAgentTask({
+      projectId: opts.projectId,
+      projectName: project.name,
+      userId: opts.userId,
+      conversationId: opts.conversationId,
+      agentName: "Testing",
+      status: "running",
+      summary: "Compiling and validating generated modules with esbuild...",
+    });
+    yield {
+      type: "agent.status",
+      data: {
+        agent: "Testing",
+        status: "running",
+        summary: "Compiling and validating generated modules with esbuild...",
+      },
+    };
+
+    const bundleResult = await bundleProjectPreview(currentFiles, project.name);
+    const testSummary = bundleResult.success
+      ? `Compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
+      : `Detected ${bundleResult.errors.length} compile error(s) across ${bundleResult.fileCount} files.`;
+
+    await recordAgentTask({
+      projectId: opts.projectId,
+      projectName: project.name,
+      userId: opts.userId,
+      conversationId: opts.conversationId,
+      agentName: "Testing",
+      status: bundleResult.success ? "completed" : "failed",
+      summary: testSummary,
+      output: {
+        success: bundleResult.success,
+        errors: bundleResult.errors,
+        warnings: bundleResult.warnings,
+      },
+      errorMessage: bundleResult.success
+        ? undefined
+        : bundleResult.errors.map((e) => e.text).join("; "),
+      durationMs: Date.now() - t0,
+      existingTaskId: taskId,
+    });
+
+    yield {
+      type: "test.result",
+      data: {
+        success: bundleResult.success,
+        errors: bundleResult.errors,
+        warnings: bundleResult.warnings,
+        summary: testSummary,
+      },
+    };
+    yield {
+      type: "agent.status",
+      data: {
+        agent: "Testing",
+        status: bundleResult.success ? "completed" : "failed",
+        summary: testSummary,
+      },
+    };
+
+    if (opts.onlyAgent === "Testing") {
+      yield { type: "done", data: { summary: testSummary, testResult: bundleResult } };
+      return;
+    }
+  }
+
+  // STEP 6: SECURITY AGENT
+  if (!opts.onlyAgent || opts.onlyAgent === "Security") {
+    const t0 = Date.now();
+    const taskId = await recordAgentTask({
+      projectId: opts.projectId,
+      projectName: project.name,
+      userId: opts.userId,
+      conversationId: opts.conversationId,
+      agentName: "Security",
+      status: "running",
+      summary: "Auditing generated code for vulnerabilities, secrets, and access controls...",
+    });
+    yield {
+      type: "agent.status",
+      data: {
+        agent: "Security",
+        status: "running",
+        summary: "Auditing generated code for vulnerabilities, secrets, and access controls...",
+      },
+    };
+
+    const scanResult = await executeProjectSecurityScan({
+      userId: opts.userId,
+      projectId: opts.projectId,
+      files: currentFiles,
+      requestedModel: modelToUse,
+      useAiReview: Boolean(opts.onlyAgent === "Security" || currentFiles.length <= 18),
+      signal: opts.signal,
+    });
+
+    await recordAgentTask({
+      projectId: opts.projectId,
+      projectName: project.name,
+      userId: opts.userId,
+      conversationId: opts.conversationId,
+      agentName: "Security",
+      status: "completed",
+      summary: scanResult.summary,
+      output: {
+        scanId: scanResult.scanId,
+        overallRisk: scanResult.overallRisk,
+        confirmedCount: scanResult.confirmedCount,
+        suspectedCount: scanResult.suspectedCount,
+      },
+      durationMs: Date.now() - t0,
+      existingTaskId: taskId,
+    });
+
+    yield { type: "security.result", data: { ...scanResult } };
+    yield {
+      type: "agent.status",
+      data: {
+        agent: "Security",
+        status: "completed",
+        summary: scanResult.summary,
+      },
+    };
+
+    if (opts.onlyAgent === "Security") {
+      yield { type: "done", data: { summary: scanResult.summary, scan: scanResult } };
+      return;
+    }
+  }
+
+  // Persist assistant message in Firestore
+  await db.collection("messages").add({
+    conversation_id: opts.conversationId,
+    project_id: opts.projectId,
+    user_id: opts.userId,
+    role: "assistant",
+    content: finalAssistantSummary,
+    attachments: [],
+    agent_steps: {
+      changedFiles: finalChangedPaths,
+      planSummary: plan.summary ?? null,
+    },
+    model_used: finalModelUsed,
+    tokens_used: totalTokensUsed,
+    created_at: nowIso(),
+  });
+
+  yield {
+    type: "done",
+    data: {
+      assistantText: finalAssistantSummary,
+      changedFiles: finalChangedPaths,
+      modelUsed: finalModelUsed,
+      totalTokens: totalTokensUsed,
+    },
+  };
+}
+
+/**
+ * Runs real static security analysis + optional AI Security Agent code review
+ * and persists scan + findings in Cloud Firestore.
+ */
+export async function executeProjectSecurityScan(opts: {
+  userId: string;
+  projectId: string;
+  files: ProjectFileInput[];
+  requestedModel?: string | null;
+  retestOfScanId?: string | null;
+  useAiReview?: boolean;
+  signal?: AbortSignal;
+}) {
+  const db = getAdminDb();
+  const scanRef = await db.collection("security_scans").add({
+    project_id: opts.projectId,
+    user_id: opts.userId,
+    status: "running",
+    overall_risk: "clean",
+    summary: "Scan started",
+    files_scanned: opts.files.length,
+    confirmed_count: 0,
+    suspected_count: 0,
+    retest_of_scan_id: opts.retestOfScanId ?? null,
+    created_at: nowIso(),
+    completed_at: null,
+  });
+  const scanId = scanRef.id;
+
+  const staticFindings = runStaticSecurityScan(opts.files);
+  const allFindings: SecurityFindingDraft[] = [...staticFindings];
+
+  if (opts.useAiReview && opts.files.length > 0) {
+    try {
+      const codeBundle = opts.files
+        .map((f) => `FILE: ${f.path}\n${f.content.slice(0, 4000)}`)
+        .join("\n\n---\n\n")
+        .slice(0, 28000);
+
+      const aiReview = await runTextModel({
+        userId: opts.userId,
+        requestedModel: opts.requestedModel ?? "gemini-4-hydrogen",
+        systemInstruction:
+          "You are the Buildora Security Agent. Review the actual source files provided and report ONLY real, concrete security issues (auth bypass, missing input validation, unsafe DOM/SQL handling, sensitive exposure). Never invent nonexistent files or fake findings. Distinguish 'confirmed' (directly observed in code) from 'suspected' (potential architectural risk).",
+        prompt: `Review these project source files for security vulnerabilities:\n\n${codeBundle}`,
+        jsonSchema: {
+          type: "object",
+          properties: {
+            summary: { type: "string" },
+            findings: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  severity: {
+                    type: "string",
+                    enum: ["critical", "high", "medium", "low", "informational"],
+                  },
+                  confidence: { type: "string", enum: ["confirmed", "suspected"] },
+                  category: { type: "string" },
+                  title: { type: "string" },
+                  description: { type: "string" },
+                  filePath: { type: "string" },
+                  lineNumber: { type: ["integer", "null"] },
+                  remediation: { type: "string" },
+                },
+                required: [
+                  "severity",
+                  "confidence",
+                  "category",
+                  "title",
+                  "description",
+                  "filePath",
+                  "remediation",
+                ],
+              },
+            },
+          },
+          required: ["summary", "findings"],
+        },
+        signal: opts.signal,
+      });
+
+      await recordAiUsage({
+        userId: opts.userId,
+        projectId: opts.projectId,
+        actionType: "security_audit",
+        model: aiReview.modelUsed,
+        promptTokens: aiReview.promptTokens,
+        completionTokens: aiReview.completionTokens,
+        totalTokens: aiReview.totalTokens,
+      });
+
+      const parsed = extractJsonObject(aiReview.text);
+      const validPaths = new Set(opts.files.map((f) => f.path));
+      const aiFindings = Array.isArray(parsed.findings) ? parsed.findings : [];
+
+      for (const item of aiFindings) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item as Record<string, unknown>;
+        const filePath = String(rec.filePath ?? "");
+        if (!validPaths.has(filePath)) continue;
+        const title = String(rec.title ?? "Security Observation");
+        const alreadyFound = allFindings.some(
+          (f) => f.filePath === filePath && f.title.toLowerCase() === title.toLowerCase()
+        );
+        if (!alreadyFound) {
+          allFindings.push({
+            severity: (["critical", "high", "medium", "low", "informational"].includes(
+              String(rec.severity)
+            )
+              ? String(rec.severity)
+              : "medium") as SecurityFindingDraft["severity"],
+            confidence: rec.confidence === "confirmed" ? "confirmed" : "suspected",
+            category: String(rec.category ?? "Code Review"),
+            title,
+            description: String(rec.description ?? ""),
+            filePath,
+            lineNumber: typeof rec.lineNumber === "number" ? rec.lineNumber : null,
+            codeSnippet: null,
+            remediation: String(rec.remediation ?? ""),
+          });
+        }
+      }
+    } catch {
+      // Static scan results still complete honestly even if AI key is missing
+    }
+  }
+
+  const batch = db.batch();
+  const createdAt = nowIso();
+  for (const finding of allFindings) {
+    const fRef = db.collection("security_findings").doc();
+    batch.set(fRef, {
+      scan_id: scanId,
+      project_id: opts.projectId,
+      user_id: opts.userId,
+      severity: finding.severity,
+      confidence: finding.confidence,
+      category: finding.category,
+      title: finding.title,
+      description: finding.description,
+      file_path: finding.filePath,
+      line_number: finding.lineNumber,
+      code_snippet: finding.codeSnippet,
+      remediation: finding.remediation,
+      status: "open",
+      created_at: createdAt,
+    });
+  }
+  await batch.commit();
+
+  if (opts.retestOfScanId) {
+    const priorSnap = await db
+      .collection("security_findings")
+      .where("scan_id", "==", opts.retestOfScanId)
+      .get();
+    for (const pDoc of priorSnap.docs) {
+      const p = pDoc.data() as { status?: string; file_path: string; title: string };
+      if (p.status !== "open") continue;
+      const stillPresent = allFindings.some(
+        (f) => f.filePath === p.file_path && f.title === p.title
+      );
+      if (!stillPresent) {
+        await pDoc.ref.update({ status: "retested_clean" });
+      }
+    }
+  }
+
+  const confirmedCount = allFindings.filter((f) => f.confidence === "confirmed").length;
+  const suspectedCount = allFindings.filter((f) => f.confidence === "suspected").length;
+  const overallRisk = computeOverallRisk(allFindings);
+  const summary =
+    allFindings.length === 0
+      ? `Scanned ${opts.files.length} files — no security findings detected.`
+      : `Scanned ${opts.files.length} files: ${confirmedCount} confirmed, ${suspectedCount} suspected finding(s). Overall risk: ${overallRisk.toUpperCase()}.`;
+
+  await scanRef.update({
+    status: "completed",
+    overall_risk: overallRisk,
+    summary,
+    confirmed_count: confirmedCount,
+    suspected_count: suspectedCount,
+    completed_at: nowIso(),
+  });
+
+  return {
+    scanId,
+    overallRisk,
+    summary,
+    filesScanned: opts.files.length,
+    confirmedCount,
+    suspectedCount,
+    findings: allFindings,
+  };
+}

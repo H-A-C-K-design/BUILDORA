@@ -1,0 +1,372 @@
+import crypto from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
+import { getAdminDb } from "@/lib/firebase/admin";
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function fileDocId(projectId: string, filePath: string): string {
+  const clean = filePath.replace(/^\/+/, "");
+  const hash = crypto.createHash("sha1").update(clean).digest("hex").slice(0, 16);
+  return `${projectId}__${hash}`;
+}
+
+export function integrationDocId(userId: string, provider: string): string {
+  return `${userId}__${provider}`;
+}
+
+export interface FirestoreUser {
+  id: string;
+  email: string;
+  role: "user" | "admin";
+  credits_remaining: number;
+  credits_used: number;
+  email_verified: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FirestoreProfile {
+  id: string;
+  user_id: string;
+  full_name: string;
+  avatar_url: string | null;
+  company: string | null;
+  bio: string | null;
+  preferred_model: string;
+  theme_preference: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FirestoreProject {
+  id: string;
+  user_id: string;
+  owner_name: string | null;
+  name: string;
+  slug: string;
+  description: string;
+  application_type: string;
+  framework: string;
+  preferred_model: string;
+  database_preference: string;
+  auth_required: boolean;
+  creation_source: "prompt" | "github" | "upload" | "template";
+  source_repo_url: string | null;
+  status: "draft" | "building" | "ready" | "deployed" | "error";
+  deployment_status: "not_deployed" | "building" | "live" | "failed" | "rolled_back";
+  preview_url: string | null;
+  production_url: string | null;
+  is_featured_on_home: boolean;
+  file_count: number;
+  last_activity_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FirestoreProjectFile {
+  id: string;
+  project_id: string;
+  user_id: string;
+  path: string;
+  language: string;
+  content: string;
+  size_bytes: number;
+  is_binary: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FirestoreProjectVersion {
+  id: string;
+  project_id: string;
+  user_id: string;
+  version_number: number;
+  label: string;
+  commit_message: string;
+  snapshot_type: "auto" | "manual" | "restore";
+  files_snapshot: Array<{ path: string; language: string; content: string }>;
+  file_count: number;
+  created_at: string;
+}
+
+export interface FirestoreConversation {
+  id: string;
+  project_id: string;
+  user_id: string;
+  title: string;
+  last_interaction_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FirestoreMessage {
+  id: string;
+  conversation_id: string;
+  project_id: string;
+  user_id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  attachments: Array<{ name: string; mimeType: string }>;
+  agent_steps: Record<string, unknown>;
+  model_used: string | null;
+  tokens_used: number;
+  created_at: string;
+}
+
+export interface FirestoreAgentTask {
+  id: string;
+  project_id: string;
+  project_name?: string;
+  user_id: string;
+  conversation_id: string | null;
+  agent_name: "Planner" | "Frontend" | "Backend" | "Database" | "Testing" | "Security";
+  status: "queued" | "running" | "completed" | "failed";
+  summary: string;
+  output: Record<string, unknown>;
+  error_message: string | null;
+  duration_ms: number | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export async function ensureUserDocuments(opts: {
+  uid: string;
+  email: string;
+  fullName?: string;
+  company?: string | null;
+  emailVerified?: boolean;
+}) {
+  const db = getAdminDb();
+  const userRef = db.collection("users").doc(opts.uid);
+  const profileRef = db.collection("profiles").doc(opts.uid);
+
+  const [userSnap, profileSnap] = await Promise.all([userRef.get(), profileRef.get()]);
+  const ts = nowIso();
+
+  if (!userSnap.exists) {
+    await userRef.set({
+      email: opts.email.toLowerCase(),
+      role: "user",
+      credits_remaining: 1000,
+      credits_used: 0,
+      email_verified: Boolean(opts.emailVerified),
+      created_at: ts,
+      updated_at: ts,
+    });
+  } else if (opts.emailVerified && !userSnap.data()?.email_verified) {
+    await userRef.update({ email_verified: true, updated_at: ts });
+  }
+
+  if (!profileSnap.exists) {
+    await profileRef.set({
+      user_id: opts.uid,
+      full_name: opts.fullName?.trim() || opts.email.split("@")[0],
+      avatar_url: null,
+      company: opts.company?.trim() || null,
+      bio: null,
+      preferred_model: "gemini-4-hydrogen",
+      theme_preference: "editorial",
+      created_at: ts,
+      updated_at: ts,
+    });
+  }
+}
+
+export async function listUserProjects(userId: string): Promise<FirestoreProject[]> {
+  const db = getAdminDb();
+  const snap = await db.collection("projects").where("user_id", "==", userId).get();
+  const items = snap.docs.map((d) => ({
+    id: d.id,
+    ...(d.data() as Omit<FirestoreProject, "id">),
+  }));
+  return items.sort((a, b) =>
+    (b.last_activity_at || "").localeCompare(a.last_activity_at || "")
+  );
+}
+
+export async function getOwnedProject(
+  projectId: string,
+  userId: string
+): Promise<FirestoreProject | null> {
+  const db = getAdminDb();
+  const doc = await db.collection("projects").doc(projectId).get();
+  if (!doc.exists) return null;
+  const data = doc.data() as Omit<FirestoreProject, "id">;
+  if (data.user_id !== userId) return null;
+  return { id: doc.id, ...data };
+}
+
+export async function listProjectFiles(projectId: string): Promise<FirestoreProjectFile[]> {
+  const db = getAdminDb();
+  const snap = await db
+    .collection("project_files")
+    .where("project_id", "==", projectId)
+    .get();
+  return snap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreProjectFile, "id">) }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export async function upsertProjectFile(opts: {
+  projectId: string;
+  userId: string;
+  path: string;
+  language: string;
+  content: string;
+}) {
+  const db = getAdminDb();
+  const cleanPath = opts.path.replace(/^\/+/, "");
+  const id = fileDocId(opts.projectId, cleanPath);
+  const ref = db.collection("project_files").doc(id);
+  const existing = await ref.get();
+  const ts = nowIso();
+  const bytes = Buffer.byteLength(opts.content, "utf8");
+
+  await ref.set({
+    project_id: opts.projectId,
+    user_id: opts.userId,
+    path: cleanPath,
+    language: opts.language,
+    content: opts.content,
+    size_bytes: bytes,
+    is_binary: false,
+    created_at: existing.exists ? (existing.data()?.created_at as string) || ts : ts,
+    updated_at: ts,
+  });
+
+  await syncProjectFileCount(opts.projectId);
+}
+
+export async function deleteProjectFile(projectId: string, filePath: string) {
+  const db = getAdminDb();
+  const cleanPath = filePath.replace(/^\/+/, "");
+  await db.collection("project_files").doc(fileDocId(projectId, cleanPath)).delete();
+  await syncProjectFileCount(projectId);
+}
+
+export async function syncProjectFileCount(projectId: string) {
+  const db = getAdminDb();
+  const countSnap = await db
+    .collection("project_files")
+    .where("project_id", "==", projectId)
+    .count()
+    .get();
+  await db
+    .collection("projects")
+    .doc(projectId)
+    .update({
+      file_count: countSnap.data().count,
+      last_activity_at: nowIso(),
+      updated_at: nowIso(),
+    })
+    .catch(() => {});
+}
+
+export async function listProjectVersions(projectId: string): Promise<FirestoreProjectVersion[]> {
+  const db = getAdminDb();
+  const snap = await db
+    .collection("project_versions")
+    .where("project_id", "==", projectId)
+    .get();
+  return snap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreProjectVersion, "id">) }))
+    .sort((a, b) => b.version_number - a.version_number);
+}
+
+export async function createProjectVersionSnapshot(opts: {
+  projectId: string;
+  userId: string;
+  label: string;
+  commitMessage: string;
+  snapshotType: "auto" | "manual" | "restore";
+  files?: Array<{ path: string; language: string; content: string }>;
+}): Promise<FirestoreProjectVersion> {
+  const db = getAdminDb();
+  const existing = await listProjectVersions(opts.projectId);
+  const nextNum = (existing[0]?.version_number ?? 0) + 1;
+  const filesList =
+    opts.files ??
+    (await listProjectFiles(opts.projectId)).map((f) => ({
+      path: f.path,
+      language: f.language,
+      content: f.content,
+    }));
+
+  const ts = nowIso();
+  const docData: Omit<FirestoreProjectVersion, "id"> = {
+    project_id: opts.projectId,
+    user_id: opts.userId,
+    version_number: nextNum,
+    label: opts.label || `v${nextNum}`,
+    commit_message: opts.commitMessage,
+    snapshot_type: opts.snapshotType,
+    files_snapshot: filesList,
+    file_count: filesList.length,
+    created_at: ts,
+  };
+  const ref = await db.collection("project_versions").add(docData);
+  return { id: ref.id, ...docData };
+}
+
+export async function deleteProjectCascade(projectId: string) {
+  const db = getAdminDb();
+  const collections = [
+    "project_files",
+    "project_versions",
+    "conversations",
+    "messages",
+    "agent_tasks",
+    "database_connections",
+    "deployments",
+    "security_scans",
+    "security_findings",
+  ];
+
+  for (const col of collections) {
+    const snap = await db.collection(col).where("project_id", "==", projectId).get();
+    if (snap.empty) continue;
+    const batch = db.batch();
+    snap.docs.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+  }
+
+  await db.collection("projects").doc(projectId).delete();
+}
+
+export async function recordAiUsage(opts: {
+  userId: string;
+  projectId: string;
+  actionType: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}) {
+  const db = getAdminDb();
+  const creditsDelta = Math.max(1, Math.ceil(opts.totalTokens / 1000));
+  await db.collection("usage_records").add({
+    user_id: opts.userId,
+    project_id: opts.projectId,
+    action_type: opts.actionType,
+    model: opts.model,
+    prompt_tokens: opts.promptTokens,
+    completion_tokens: opts.completionTokens,
+    total_tokens: opts.totalTokens,
+    credits_delta: creditsDelta,
+    created_at: nowIso(),
+  });
+
+  const userRef = db.collection("users").doc(opts.userId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    if (!snap.exists) return;
+    const curr = (snap.data()?.credits_remaining as number) ?? 0;
+    tx.update(userRef, {
+      credits_remaining: Math.max(0, curr - creditsDelta),
+      credits_used: FieldValue.increment(creditsDelta),
+      updated_at: nowIso(),
+    });
+  });
+}

@@ -1,0 +1,45 @@
+{
+  "name": "buildora-ai",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/next-run.mjs dev",
+    "build": "node scripts/next-run.mjs build",
+    "start": "node scripts/next-run.mjs start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "node --experimental-strip-types src/lib/db/migrate.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "@monaco-editor/react": "^4.7.0",
+    "bcryptjs": "^3.0.2",
+    "clsx": "^2.1.1",
+    "esbuild": "^0.25.0",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "jose": "^6.0.10",
+    "lucide-react": "^0.511.0",
+    "monaco-editor": "^0.52.2",
+    "next": "^16.0.0",
+    "pg": "^8.16.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwind-merge": "^3.3.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@next/swc-wasm-nodejs": "^16.5.3",
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.15.0",
+    "@types/pg": "^8.11.13",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "eslint": "^9.26.0",
+    "eslint-config-next": "^16.0.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.8.0"
+  }
+}

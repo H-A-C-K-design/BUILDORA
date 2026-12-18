@@ -1,0 +1,205 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { User, CheckCircle2, AlertCircle } from "lucide-react";
+
+export default function AccountPage() {
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [company, setCompany] = useState("");
+  const [bio, setBio] = useState("");
+  const [creditsRemaining, setCreditsRemaining] = useState(0);
+  const [creditsUsed, setCreditsUsed] = useState(0);
+  const [usageHistory, setUsageHistory] = useState<
+    Array<{
+      id: string;
+      action_type: string;
+      model: string;
+      total_tokens: number;
+      credits_delta: number;
+      created_at: string;
+    }>
+  >([]);
+  const [newPassword, setNewPassword] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/account", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.user) {
+          setFullName(d.user.fullName || "");
+          setEmail(d.user.email || "");
+          setCompany(d.user.company || "");
+          setBio(d.user.bio || "");
+          setCreditsRemaining(d.user.creditsRemaining ?? 0);
+          setCreditsUsed(d.user.creditsUsed ?? 0);
+        }
+        setUsageHistory(d.usageHistory ?? []);
+      });
+  }, []);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    setError(null);
+    const res = await fetch("/api/account", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fullName,
+        company,
+        bio,
+        ...(newPassword ? { newPassword } : {}),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setError(data.error || "Update failed");
+      return;
+    }
+    setNewPassword("");
+    setMsg("Account profile updated in Cloud Firestore.");
+  };
+
+  return (
+    <div className="max-w-5xl space-y-6">
+      <div className="border-b border-[#141414]/15 pb-5">
+        <p className="font-mono-label text-[10px] tracking-[0.18em] uppercase text-[#6F0D10]">
+          / USER PROFILE &amp; USAGE LEDGER
+        </p>
+        <h1 className="font-display text-4xl font-bold uppercase tracking-tight">
+          ACCOUNT &amp; PROFILE
+        </h1>
+      </div>
+
+      {msg && (
+        <div className="p-3 border border-emerald-700 bg-emerald-50 text-xs text-emerald-800 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{msg}</span>
+        </div>
+      )}
+      {error && (
+        <div className="p-3 border border-[#6F0D10] bg-[#6F0D10]/10 text-xs text-[#6F0D10] flex items-center gap-2">
+          <AlertCircle className="w-4 h-4" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form
+          onSubmit={handleSaveProfile}
+          className="lg:col-span-6 bg-[#F6F4EF] border border-[#141414]/15 p-6 space-y-4"
+        >
+          <h2 className="font-display text-2xl font-bold uppercase flex items-center gap-2">
+            <User className="w-4 h-4 text-[#6F0D10]" />
+            PROFILE &amp; SECURITY
+          </h2>
+
+          <div className="space-y-1">
+            <label className="block font-mono-label text-[10px] uppercase">Email</label>
+            <input
+              type="email"
+              disabled
+              value={email}
+              className="w-full bg-[#EFECE6] border border-[#141414]/15 px-3 py-2 text-xs text-[#5C5953]"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block font-mono-label text-[10px] uppercase">Full Name</label>
+            <input
+              type="text"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className="w-full bg-white border border-[#141414]/20 px-3 py-2 text-xs"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block font-mono-label text-[10px] uppercase">Company</label>
+            <input
+              type="text"
+              value={company}
+              onChange={(e) => setCompany(e.target.value)}
+              className="w-full bg-white border border-[#141414]/20 px-3 py-2 text-xs"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block font-mono-label text-[10px] uppercase">Bio</label>
+            <textarea
+              rows={2}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              className="w-full bg-white border border-[#141414]/20 px-3 py-2 text-xs"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-[#141414]/10 space-y-2">
+            <p className="font-mono-label text-[10px] uppercase text-[#6F0D10]">
+              Set New Password (Firebase Auth, Optional)
+            </p>
+            <input
+              type="password"
+              minLength={8}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="New password (8+ chars)"
+              className="w-full bg-white border border-[#141414]/20 px-3 py-2 text-xs"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="bg-[#6F0D10] text-white px-6 py-2.5 font-mono-label text-[10px] uppercase tracking-[0.14em] cursor-pointer"
+          >
+            Save Profile Changes
+          </button>
+        </form>
+
+        <div className="lg:col-span-6 space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="bg-[#0D343E] text-white p-5">
+              <p className="font-mono-label text-[10px] uppercase opacity-75">
+                Credits Remaining
+              </p>
+              <p className="font-display text-4xl font-bold mt-1">{creditsRemaining}</p>
+            </div>
+            <div className="bg-[#F6F4EF] border border-[#141414]/15 p-5">
+              <p className="font-mono-label text-[10px] uppercase text-[#5C5953]">Credits Used</p>
+              <p className="font-display text-4xl font-bold mt-1">{creditsUsed}</p>
+            </div>
+          </div>
+
+          <div className="bg-[#F6F4EF] border border-[#141414]/15">
+            <div className="px-5 py-3.5 border-b border-[#141414]/12">
+              <h2 className="font-display text-2xl font-bold uppercase">
+                REAL-TIME AI USAGE RECORDS
+              </h2>
+            </div>
+            {usageHistory.length === 0 ? (
+              <p className="p-5 text-xs text-[#5C5953]">No AI usage recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-[#141414]/10 max-h-80 overflow-y-auto text-xs font-mono">
+                {usageHistory.map((u) => (
+                  <div key={u.id} className="p-3.5 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold uppercase">{u.action_type}</span>
+                      <span className="text-[#5C5953] ml-2">{u.model}</span>
+                    </div>
+                    <span>
+                      {u.total_tokens} tok (-{u.credits_delta} cr)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

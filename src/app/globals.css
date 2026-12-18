@@ -1,0 +1,127 @@
+@import "tailwindcss";
+
+:root {
+  --bg-cream: #efece6;
+  --bg-cream-deep: #e4e0d8;
+  --bg-paper: #f6f4ef;
+  --ink-primary: #141414;
+  --ink-secondary: #4a4843;
+  --ink-muted: #76726a;
+  --border-hairline: rgba(20, 20, 20, 0.14);
+  --teal-petrol: #0d343e;
+  --teal-petrol-dark: #09242b;
+  --crimson-accent: #6f0d10;
+  --crimson-hover: #891115;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  }
+
+  body {
+    background-color: var(--bg-cream);
+    color: var(--ink-primary);
+    overflow-x: hidden;
+  }
+}
+
+.font-wordmark {
+  font-family: var(--font-wordmark), sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-display), sans-serif;
+}
+
+.font-mono-label {
+  font-family: var(--font-mono), monospace;
+}
+
+/* Custom subtle scrollbars matching editorial palette */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #e6e2da;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #b7b1a6;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #6f0d10;
+}
+
+/* Reveal animation keyframes */
+@keyframes heroOrbitalTrace {
+  from {
+    stroke-dashoffset: 900;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes starBloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) rotate(-55deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes slowOrbitSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes floatGentle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-orbital-trace {
+  stroke-dasharray: 900;
+  stroke-dashoffset: 900;
+  animation: heroOrbitalTrace 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-star-bloom {
+  animation: starBloom 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.45s both;
+}
+
+.animate-float-gentle {
+  animation: floatGentle 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-orbital-trace,
+  .animate-star-bloom,
+  .animate-float-gentle {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

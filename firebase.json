@@ -1,0 +1,18 @@
+{
+  "firestore": {
+    "database": "default",
+    "edition": "enterprise",
+    "location": "nam5",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Buildora AI Studio",
+        "supportEmail": "hello@buildora.ai"
+      }
+    }
+  }
+}
