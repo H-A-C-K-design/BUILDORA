@@ -52,7 +52,7 @@ function resolveServiceAccount(): ServiceAccount | null {
     return {
       projectId,
       clientEmail,
-      privateKey: privateKey.replace(/\\n/g, "\n"),
+      privateKey: privateKey.replace(/^["']|["']$/g, "").replace(/\\n/g, "\n"),
     };
   }
 

@@ -43,7 +43,9 @@ export function getEnvHealth(): EnvHealth {
   const openaiConfigured = Boolean(process.env.OPENAI_API_KEY?.trim());
   const anthropicConfigured = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
   const githubConfigured = Boolean(process.env.GITHUB_TOKEN?.trim());
-  const vercelConfigured = Boolean(process.env.VERCEL_TOKEN?.trim());
+  const vercelConfigured = Boolean(
+    process.env.BUILDORA_VERCEL_TOKEN?.trim() || process.env.VERCEL_TOKEN?.trim()
+  );
   const jwtConfigured = Boolean(process.env.JWT_SECRET?.trim());
 
   const missingRequired: string[] = [];
@@ -62,7 +64,7 @@ export function getEnvHealth(): EnvHealth {
   const missingOptional: string[] = [];
   if (!jwtConfigured) missingOptional.push("JWT_SECRET");
   if (!githubConfigured) missingOptional.push("GITHUB_TOKEN");
-  if (!vercelConfigured) missingOptional.push("VERCEL_TOKEN");
+  if (!vercelConfigured) missingOptional.push("BUILDORA_VERCEL_TOKEN");
   if (!postgresConfigured) missingOptional.push("DATABASE_URL");
 
   return {

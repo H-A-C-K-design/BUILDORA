@@ -42,7 +42,8 @@ export async function resolveUserProviderKey(
     const envKey = process.env.GITHUB_TOKEN?.trim();
     if (envKey) return envKey;
   } else if (provider === "vercel") {
-    const envKey = process.env.VERCEL_TOKEN?.trim();
+    const envKey =
+      process.env.BUILDORA_VERCEL_TOKEN?.trim() || process.env.VERCEL_TOKEN?.trim();
     if (envKey) return envKey;
   }
 

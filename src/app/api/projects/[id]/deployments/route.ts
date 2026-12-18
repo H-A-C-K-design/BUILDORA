@@ -177,11 +177,11 @@ export async function POST(
         if (!vercelToken) {
           await depRef.update({
             status: "failed",
-            build_logs: `${providerLog}\nMissing VERCEL_TOKEN in .env.local or Integrations.`,
+            build_logs: `${providerLog}\nMissing BUILDORA_VERCEL_TOKEN in environment or Integrations.`,
             updated_at: nowIso(),
           });
           return jsonError(
-            "VERCEL_TOKEN is not configured in .env.local or Dashboard Integrations.",
+            "BUILDORA_VERCEL_TOKEN is not configured in environment variables or Dashboard Integrations.",
             400
           );
         }
