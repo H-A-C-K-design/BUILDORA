@@ -46,8 +46,8 @@ export function useInView(options: UseInViewOptions = {}) {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
-      setInView(true);
-      return;
+      const frame = requestAnimationFrame(() => setInView(true));
+      return () => cancelAnimationFrame(frame);
     }
 
     const rect = node.getBoundingClientRect();
@@ -370,11 +370,7 @@ export function CountUpMetric({
   const [display, setDisplay] = useState(0);
 
   useEffect(() => {
-    if (!inView || showPlaceholder) return;
-    if (value === 0) {
-      setDisplay(0);
-      return;
-    }
+    if (!inView || showPlaceholder || value === 0) return;
 
     const duration = 1100;
     const start = performance.now();
@@ -394,9 +390,11 @@ export function CountUpMetric({
     return () => cancelAnimationFrame(frameId);
   }, [inView, value, showPlaceholder]);
 
+  const shownValue = value === 0 ? 0 : display;
+
   return (
     <span ref={ref}>
-      {showPlaceholder ? placeholder : `${display}${value > 0 ? suffix : ""}`}
+      {showPlaceholder ? placeholder : `${shownValue}${value > 0 ? suffix : ""}`}
     </span>
   );
 }

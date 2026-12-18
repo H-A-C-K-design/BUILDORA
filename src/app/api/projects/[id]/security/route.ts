@@ -6,6 +6,7 @@ import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
 import { executeProjectSecurityScan } from "@/lib/ai/agents";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const runScanSchema = z.object({
   retestOfScanId: z.string().min(1).optional(),

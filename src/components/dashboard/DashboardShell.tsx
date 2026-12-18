@@ -70,21 +70,13 @@ export default function DashboardShell({
   const [showNotifs, setShowNotifs] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
 
-  // Detect active project from URL if inside /dashboard/projects/[id]/...
-  useEffect(() => {
-    const match = pathname.match(/\/dashboard\/projects\/([0-9a-f-]{36})/i);
-    if (match?.[1]) {
-      setSelectedProjectId(match[1]);
-    } else if (!selectedProjectId && projects[0]?.id) {
-      setSelectedProjectId(projects[0].id);
-    }
-  }, [pathname, projects, selectedProjectId]);
+  const routeMatch = pathname.match(/\/dashboard\/projects\/([^/]+)/i);
+  const routeProjectId =
+    routeMatch?.[1] && routeMatch[1] !== "new" ? routeMatch[1] : "";
+  const activeProjectId = routeProjectId || selectedProjectId || projects[0]?.id || "";
 
   useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchResults(null);
-      return;
-    }
+    if (!searchQuery.trim()) return;
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(
@@ -256,7 +248,7 @@ export default function DashboardShell({
                 PROJECT:
               </span>
               <select
-                value={selectedProjectId}
+                value={activeProjectId}
                 onChange={(e) => handleProjectSwitch(e.target.value)}
                 aria-label="Current project selector"
                 className="bg-transparent text-xs font-medium focus:outline-none max-w-[180px] truncate cursor-pointer"
@@ -280,7 +272,11 @@ export default function DashboardShell({
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSearchQuery(next);
+                if (!next.trim()) setSearchResults(null);
+              }}
               placeholder="Search projects, files, security findings..."
               className="w-full bg-[#F6F4EF] border border-[#141414]/20 pl-9 pr-3 py-1.5 text-xs focus:outline-none focus:border-[#6F0D10]"
             />

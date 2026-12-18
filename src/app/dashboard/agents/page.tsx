@@ -54,7 +54,14 @@ export default function AiAgentsPage() {
   }, []);
 
   useEffect(() => {
-    if (projectId) void loadTasks(projectId);
+    if (!projectId) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadTasks(projectId);
+    });
+    return () => {
+      active = false;
+    };
   }, [projectId, loadTasks]);
 
   const runAgent = async (agentName: AgentName) => {

@@ -58,7 +58,14 @@ export default function SecurityCenterPage() {
   }, []);
 
   useEffect(() => {
-    if (projectId) void loadSecurityData(projectId);
+    if (!projectId) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadSecurityData(projectId);
+    });
+    return () => {
+      active = false;
+    };
   }, [projectId, loadSecurityData]);
 
   const runScan = async (retestOfScanId?: string) => {

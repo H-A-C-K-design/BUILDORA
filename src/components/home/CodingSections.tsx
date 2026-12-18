@@ -4,16 +4,13 @@ import React, { useState } from "react";
 import Link from "next/link";
 import {
   Bot,
-  Cpu,
   Database,
   ShieldCheck,
   Terminal,
   GitBranch,
   Rocket,
   Code2,
-  Layers,
   Lock,
-  Sparkles,
   ArrowRight,
   CheckCircle2,
   RefreshCw,
@@ -24,7 +21,6 @@ import type { HomepageTelemetry } from "@/lib/public/showcase";
 import {
   Reveal,
   CodeRevealBlock,
-  FourPointStar,
   type RevealVariant,
 } from "./RevealPrimitives";
 

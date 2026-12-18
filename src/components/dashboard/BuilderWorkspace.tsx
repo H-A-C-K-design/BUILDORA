@@ -104,7 +104,7 @@ export default function BuilderWorkspace({
   const [streamError, setStreamError] = useState<string | null>(null);
 
   const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
-  const [previewNonce, setPreviewNonce] = useState<number>(Date.now());
+  const [previewNonce, setPreviewNonce] = useState<number>(1);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [compileErrors, setCompileErrors] = useState<
     Array<{ file: string; line: number; text: string }>
@@ -173,9 +173,16 @@ export default function BuilderWorkspace({
   );
 
   useEffect(() => {
-    void loadFiles();
-    void loadConversation();
-    void loadDiagnostics();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      void loadFiles();
+      void loadConversation();
+      void loadDiagnostics();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadFiles, loadConversation, loadDiagnostics]);
 
   useEffect(() => {

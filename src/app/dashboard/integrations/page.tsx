@@ -31,7 +31,13 @@ export default function IntegrationsPage() {
   }, []);
 
   useEffect(() => {
-    void loadIntegrations();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadIntegrations();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadIntegrations]);
 
   const handleSave = async (provider: string) => {

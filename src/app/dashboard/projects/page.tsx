@@ -51,7 +51,13 @@ export default function MyProjectsPage() {
   }, []);
 
   useEffect(() => {
-    void loadProjects();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadProjects();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadProjects]);
 
   const handleRename = async (p: ProjectItem) => {

@@ -7,6 +7,7 @@ import { orchestrateBuildWorkflow, type AgentName } from "@/lib/ai/agents";
 import { AiConfigurationError } from "@/lib/ai/client";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const streamSchema = z.object({
   conversationId: z.string().min(1),

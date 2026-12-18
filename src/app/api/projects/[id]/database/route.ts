@@ -7,6 +7,7 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const connectSchema = z.object({
   action: z.literal("connect"),

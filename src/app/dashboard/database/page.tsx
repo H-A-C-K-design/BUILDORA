@@ -121,10 +121,16 @@ export default function DatabaseManagementPage() {
   }, []);
 
   useEffect(() => {
-    if (projectId) {
+    if (!projectId) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
       void loadConnections(projectId);
       void inspectFirestore(projectId, fsSelectedCol);
-    }
+    });
+    return () => {
+      active = false;
+    };
   }, [projectId, loadConnections, inspectFirestore, fsSelectedCol]);
 
   const inspectDatabase = useCallback(
@@ -147,7 +153,14 @@ export default function DatabaseManagementPage() {
   );
 
   useEffect(() => {
-    if (activeConnId) void inspectDatabase(activeConnId);
+    if (!activeConnId) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void inspectDatabase(activeConnId);
+    });
+    return () => {
+      active = false;
+    };
   }, [activeConnId, inspectDatabase]);
 
   const handleConnect = async (e: React.FormEvent) => {

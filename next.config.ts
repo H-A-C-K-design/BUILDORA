@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   serverExternalPackages: ["pg", "esbuild", "firebase-admin"],
+  outputFileTracingIncludes: {
+    "/api/**/*": ["./src/lib/db/migrations/**/*"],
+  },
 };
 
 export default nextConfig;

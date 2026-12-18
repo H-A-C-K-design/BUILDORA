@@ -54,7 +54,14 @@ export default function VersionHistoryPage() {
   }, []);
 
   useEffect(() => {
-    if (projectId) void loadVersions(projectId);
+    if (!projectId) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadVersions(projectId);
+    });
+    return () => {
+      active = false;
+    };
   }, [projectId, loadVersions]);
 
   const handleSaveSnapshot = async (e: React.FormEvent) => {

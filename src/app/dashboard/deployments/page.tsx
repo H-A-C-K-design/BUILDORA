@@ -48,7 +48,14 @@ export default function DeploymentsPage() {
   }, []);
 
   useEffect(() => {
-    if (projectId) void loadDeployments(projectId);
+    if (!projectId) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadDeployments(projectId);
+    });
+    return () => {
+      active = false;
+    };
   }, [projectId, loadDeployments]);
 
   const stageDeployment = async (e: React.FormEvent) => {

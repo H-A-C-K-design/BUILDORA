@@ -15,6 +15,7 @@ import { resolveUserProviderKey } from "@/lib/ai/client";
 import { bundleProjectPreview } from "@/lib/preview/bundler";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const createDeploymentSchema = z.object({
   action: z.literal("create"),

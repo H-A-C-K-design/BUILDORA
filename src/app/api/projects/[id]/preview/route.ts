@@ -4,6 +4,7 @@ import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
 import { bundleProjectPreview } from "@/lib/preview/bundler";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET(
   req: Request,
