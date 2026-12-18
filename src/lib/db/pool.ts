@@ -45,7 +45,9 @@ export function getPool(): Pool {
     if (global.__buildoraPgPool) {
       global.__buildoraPgPool.end().catch(() => {});
     }
-    const ssl = shouldUseSsl(url) ? { rejectUnauthorized: false } : undefined;
+    const ssl = shouldUseSsl(url)
+      ? { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false" }
+      : undefined;
     global.__buildoraPgPool = new Pool({
       connectionString: url,
       ssl,

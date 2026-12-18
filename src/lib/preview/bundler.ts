@@ -9,6 +9,15 @@ export interface BundleCompileResult {
   fileCount: number;
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function normalizePath(p: string): string {
   return p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
 }
@@ -185,10 +194,11 @@ export async function bundleProjectPreview(
   const collectedCss: string[] = [];
   for (const file of fileMap.values()) {
     if (file.path.endsWith(".css")) {
-      // Strip Tailwind v4 @import directives since Tailwind Play CDN handles utilities
+      // Strip Tailwind v4 @import directives and break </style sequences inside CSS
       const cleaned = file.content
         .replace(/@import\s+["']tailwindcss["'];?/g, "")
-        .replace(/@tailwind\s+[^;]+;/g, "");
+        .replace(/@tailwind\s+[^;]+;/g, "")
+        .replace(/<\/style/gi, "/* <\\/style */");
       collectedCss.push(cleaned);
     }
   }
@@ -366,7 +376,7 @@ if (RootComponent) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${projectName.replace(/</g, "&lt;")}</title>
+  <title>${escapeHtml(projectName)}</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script type="importmap">
   {
@@ -421,7 +431,7 @@ ${escapedJs}
     const errorListHtml = errors
       .map(
         (e) =>
-          `<div style="padding:12px;border:1px solid #6F0D10;margin-bottom:8px;background:#fff;"><strong>${e.file}:${e.line}</strong><pre style="margin:6px 0 0;white-space:pre-wrap;">${e.text.replace(/</g, "&lt;")}</pre></div>`
+          `<div style="padding:12px;border:1px solid #6F0D10;margin-bottom:8px;background:#fff;"><strong>${escapeHtml(e.file)}:${Number(e.line) || 0}</strong><pre style="margin:6px 0 0;white-space:pre-wrap;">${escapeHtml(e.text)}</pre></div>`
       )
       .join("");
 

@@ -27,7 +27,7 @@ export async function POST(
 
     const dupRef = db.collection("projects").doc();
     const dupId = dupRef.id;
-    const origFiles = await listProjectFiles(id);
+    const origFiles = await listProjectFiles(id, user.id);
 
     await dupRef.set({
       user_id: user.id,
@@ -46,7 +46,7 @@ export async function POST(
       deployment_status: "not_deployed",
       preview_url: `/preview/${dupId}`,
       production_url: null,
-      is_featured_on_home: orig.is_featured_on_home,
+      is_featured_on_home: false,
       file_count: origFiles.length,
       last_activity_at: ts,
       created_at: ts,

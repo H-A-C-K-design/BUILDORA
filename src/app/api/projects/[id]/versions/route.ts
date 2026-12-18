@@ -36,7 +36,7 @@ export async function GET(
     const project = await getOwnedProject(projectId, user.id);
     if (!project) return jsonError("Project not found", 404);
 
-    const versions = await listProjectVersions(projectId);
+    const versions = await listProjectVersions(projectId, user.id);
     return jsonOk({ versions });
   } catch (err) {
     return handleApiError(err);
@@ -86,7 +86,7 @@ export async function POST(
         snapshotType: "restore",
       });
 
-      const currFiles = await listProjectFiles(projectId);
+      const currFiles = await listProjectFiles(projectId, user.id);
       for (const f of currFiles) {
         await deleteProjectFile(projectId, f.path);
       }

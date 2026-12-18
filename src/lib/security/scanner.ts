@@ -176,6 +176,23 @@ const KNOWN_RISKY_PACKAGES: Record<string, { severity: SecurityFindingDraft["sev
   },
 };
 
+/**
+ * Redacts literal API keys, tokens, and database connection credentials inside text/code snippets.
+ */
+export function redactSecretsInText(input: string): string {
+  return input
+    .replace(/AIza[0-9A-Za-z\-_]{30,}/g, "[REDACTED_GOOGLE_KEY]")
+    .replace(/sk-(?:ant|proj)-[A-Za-z0-9\-_]{20,}/g, "[REDACTED_API_KEY]")
+    .replace(/sk-[A-Za-z0-9\-_]{24,}/g, "[REDACTED_API_KEY]")
+    .replace(/AQ\.[A-Za-z0-9._-]{20,}/g, "[REDACTED_GEMINI_KEY]")
+    .replace(/gh[pousr]_[A-Za-z0-9]{25,}/g, "[REDACTED_GITHUB_TOKEN]")
+    .replace(
+      /(postgres(?:ql)?:\/\/[^:\s"']+:)[^@\s"']+(@)/gi,
+      "$1[REDACTED_PASSWORD]$2"
+    )
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED_PRIVATE_KEY]");
+}
+
 export function runStaticSecurityScan(files: ProjectFileInput[]): SecurityFindingDraft[] {
   const findings: SecurityFindingDraft[] = [];
 
@@ -195,7 +212,7 @@ export function runStaticSecurityScan(files: ProjectFileInput[]): SecurityFindin
             description: rule.description,
             filePath: file.path,
             lineNumber: index + 1,
-            codeSnippet: line.trim().slice(0, 180),
+            codeSnippet: redactSecretsInText(line.trim()).slice(0, 180),
             remediation: rule.remediation,
           });
         }

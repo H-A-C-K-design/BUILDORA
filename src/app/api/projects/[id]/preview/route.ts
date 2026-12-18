@@ -19,7 +19,7 @@ export async function GET(
     const proj = await getOwnedProject(id, user.id);
     if (!proj) return jsonError("Project not found", 404);
 
-    const files = await listProjectFiles(id);
+    const files = await listProjectFiles(id, user.id);
     const result = await bundleProjectPreview(
       files.map((f) => ({ path: f.path, language: f.language, content: f.content })),
       proj.name
@@ -40,6 +40,9 @@ export async function GET(
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "X-Frame-Options": "SAMEORIGIN",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-modals;",
       },
     });
   } catch (err) {

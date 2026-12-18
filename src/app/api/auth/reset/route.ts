@@ -1,13 +1,25 @@
 import { z } from "zod";
 import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const resetSchema = z.object({
   oobCode: z.string().trim().min(6, "Valid Firebase reset oobCode is required"),
-  newPassword: z.string().min(8, "Password must be at least 8 characters"),
+  newPassword: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password must be at most 128 characters"),
 });
 
 export async function POST(req: Request) {
   try {
+    const rl = checkRateLimit({
+      key: `auth_reset:${getClientIp(req)}`,
+      limit: 10,
+      windowMs: 300_000,
+    });
+    if (!rl.allowed) {
+      return jsonError("Too many password reset attempts. Please try again later.", 429);
+    }
     const body = resetSchema.parse(await req.json());
     const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim();
     if (!apiKey) {

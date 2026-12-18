@@ -94,7 +94,7 @@ export default function BuilderWorkspace({
   const [conversationId, setConversationId] = useState<string>("");
   const [conversations, setConversations] = useState<Array<{ id: string; title: string }>>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [promptInput, setPromptInput] = useState("");
+  const [promptInput, setPromptInput] = useState(initialPrompt ?? "");
   const [model, setModel] = useState(preferredModel || "gemini-4-hydrogen");
   const [attachments, setAttachments] = useState<AttachmentPayload[]>([]);
 
@@ -113,7 +113,7 @@ export default function BuilderWorkspace({
   const [savingFile, setSavingFile] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
-  const autoPromptTriggered = useRef(false);
+  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const loadFiles = useCallback(
@@ -187,6 +187,7 @@ export default function BuilderWorkspace({
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.source !== previewIframeRef.current?.contentWindow) return;
       if (event.data?.type === "buildora:preview-error") {
         setRuntimeError(String(event.data.message || "Preview runtime error"));
       }
@@ -410,18 +411,6 @@ export default function BuilderWorkspace({
     },
     [conversationId, streaming, attachments, projectId, model, loadFiles, loadDiagnostics]
   );
-
-  useEffect(() => {
-    if (
-      initialPrompt &&
-      conversationId &&
-      !autoPromptTriggered.current &&
-      messages.length === 0
-    ) {
-      autoPromptTriggered.current = true;
-      void sendPrompt(initialPrompt);
-    }
-  }, [initialPrompt, conversationId, messages.length, sendPrompt]);
 
   const handleNewConversation = async () => {
     const res = await fetch(`/api/projects/${projectId}/builder`, {
@@ -804,6 +793,7 @@ export default function BuilderWorkspace({
 
             <div className="flex-1 bg-[#1E1F24] flex items-center justify-center overflow-auto p-2">
               <iframe
+                ref={previewIframeRef}
                 key={previewNonce}
                 src={`/api/projects/${projectId}/preview?ts=${previewNonce}`}
                 title="Live Application Preview"

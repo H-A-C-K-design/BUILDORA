@@ -192,8 +192,9 @@ export async function DELETE(req: Request) {
   try {
     const user = await requireAuthenticatedUser();
     const { searchParams } = new URL(req.url);
-    const provider = searchParams.get("provider");
-    if (!provider) return jsonError("provider query param required", 400);
+    const provider = saveIntegrationSchema.shape.provider.parse(
+      searchParams.get("provider")
+    );
 
     const db = getAdminDb();
     await db.collection("integrations").doc(integrationDocId(user.id, provider)).delete();

@@ -5,6 +5,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { getOwnedProject, nowIso } from "@/lib/db/firestore-store";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
+import { assertSafeExternalPgUrl } from "@/lib/security/network";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -42,7 +44,24 @@ const applyMigrationSchema = z.object({
   confirmDestructive: z.boolean().default(false),
 });
 
-const DESTRUCTIVE_SQL_REGEX = /\b(DROP|TRUNCATE|DELETE|ALTER|UPDATE|GRANT|REVOKE)\b/i;
+const DESTRUCTIVE_SQL_REGEX =
+  /\b(DROP|TRUNCATE|DELETE|ALTER|UPDATE|INSERT|CREATE|REPLACE|MERGE|CALL|DO|COPY|GRANT|REVOKE|SET|VACUUM|REINDEX|LOCK|COMMENT|LISTEN)\b/i;
+
+const DANGEROUS_SQL_PROGRAM_REGEX = /\bCOPY\b[\s\S]*\bPROGRAM\b|\bDO\s*(?:\$\$|\$[A-Za-z_]*\$|['"])/i;
+
+const SAFE_INSPECTABLE_COLLECTIONS = new Set([
+  "users",
+  "profiles",
+  "projects",
+  "project_files",
+  "project_versions",
+  "conversations",
+  "messages",
+  "agent_tasks",
+  "security_scans",
+  "security_findings",
+  "usage_records",
+]);
 
 function parseSafePgInfo(connectionUrl: string): { host: string; databaseName: string } {
   try {
@@ -57,9 +76,10 @@ function parseSafePgInfo(connectionUrl: string): { host: string; databaseName: s
 }
 
 async function openTargetPool(connectionUrl: string, sslEnabled: boolean): Promise<Pool> {
+  await assertSafeExternalPgUrl(connectionUrl);
   return new Pool({
     connectionString: connectionUrl,
-    ssl: sslEnabled ? { rejectUnauthorized: false } : undefined,
+    ssl: sslEnabled ? { rejectUnauthorized: true } : undefined,
     max: 3,
     connectionTimeoutMillis: 7000,
     idleTimeoutMillis: 10_000,
@@ -125,12 +145,14 @@ export async function POST(
     if (rawBody.action === "inspect_firestore") {
       const body = inspectFirestoreSchema.parse(rawBody);
       const rootCols = await db.listCollections();
-      const collectionNames = rootCols.map((c) => c.id).sort();
+      const collectionNames = rootCols
+        .map((c) => c.id)
+        .filter((id) => SAFE_INSPECTABLE_COLLECTIONS.has(id))
+        .sort();
 
       let documents: Array<{ id: string; data: Record<string, unknown> }> = [];
-      if (body.collectionName && collectionNames.includes(body.collectionName)) {
+      if (body.collectionName && SAFE_INSPECTABLE_COLLECTIONS.has(body.collectionName)) {
         const colRef = db.collection(body.collectionName);
-        // Scope inspection safely to documents owned by the user where applicable
         const ownerScopedCollections = new Set([
           "projects",
           "project_files",
@@ -207,8 +229,17 @@ export async function POST(
         );
       }
 
+      const rl = checkRateLimit({ key: `db_connect:${user.id}`, limit: 15, windowMs: 60_000 });
+      if (!rl.allowed) {
+        return jsonError("Too many connection tests. Please wait before retrying.", 429);
+      }
       if (!body.connectionUrl || body.connectionUrl.length < 10) {
         return jsonError("Valid PostgreSQL connection string is required.", 400);
+      }
+      try {
+        await assertSafeExternalPgUrl(body.connectionUrl);
+      } catch (e) {
+        return jsonError(e instanceof Error ? e.message : "Invalid database host.", 400);
       }
       const { host, databaseName } = parseSafePgInfo(body.connectionUrl);
       const pool = await openTargetPool(body.connectionUrl, body.sslEnabled);
@@ -216,10 +247,10 @@ export async function POST(
       try {
         const res = await pool.query<{ version: string }>("SELECT version()");
         version = res.rows[0]?.version ?? "";
-      } catch (e) {
+      } catch {
         await pool.end().catch(() => {});
         return jsonError(
-          `Database connection test failed: ${e instanceof Error ? e.message : "Unable to connect"}`,
+          "Database connection test failed. Verify host, credentials, port, and SSL/TLS configuration.",
           400
         );
       }
@@ -330,9 +361,15 @@ export async function POST(
 
     if (rawBody.action === "query") {
       const body = sqlSchema.parse(rawBody);
+      if (DANGEROUS_SQL_PROGRAM_REGEX.test(body.sql)) {
+        return jsonError(
+          "Dynamic DO blocks and COPY PROGRAM statements are disabled for workspace security.",
+          403
+        );
+      }
       if (DESTRUCTIVE_SQL_REGEX.test(body.sql) && !body.confirmDestructive) {
         return jsonError(
-          "This SQL statement contains destructive or mutating operations (DROP/TRUNCATE/DELETE/ALTER/UPDATE). Explicit user confirmation is required.",
+          "This SQL statement contains mutating or privileged operations. Explicit user confirmation is required.",
           409,
           { requiresConfirmation: true }
         );
@@ -346,9 +383,17 @@ export async function POST(
 
       const url = decryptSecret(String(conn.encrypted_connection_url));
       const pool = await openTargetPool(url, Boolean(conn.ssl_enabled));
+      const client = await pool.connect();
       try {
         const started = Date.now();
-        const result = await pool.query(body.sql);
+        await client.query(
+          body.confirmDestructive ? "BEGIN" : "BEGIN TRANSACTION READ ONLY"
+        );
+        await client.query(
+          `SET LOCAL statement_timeout = '${body.confirmDestructive ? "10000" : "5000"}'`
+        );
+        const result = await client.query(body.sql);
+        await client.query("COMMIT");
         return jsonOk({
           command: result.command,
           rowCount: result.rowCount,
@@ -356,7 +401,14 @@ export async function POST(
           rows: result.rows.slice(0, 200),
           durationMs: Date.now() - started,
         });
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => {});
+        return jsonError(
+          err instanceof Error ? err.message : "SQL query execution failed.",
+          400
+        );
       } finally {
+        client.release();
         await pool.end().catch(() => {});
       }
     }
@@ -378,6 +430,12 @@ export async function POST(
       const target = migrations.find((m) => m.id === body.migrationId);
       if (!target) return jsonError("Migration proposal not found", 404);
 
+      if (DANGEROUS_SQL_PROGRAM_REGEX.test(target.sql)) {
+        return jsonError(
+          "Dynamic DO blocks and COPY PROGRAM statements are disabled in migrations.",
+          403
+        );
+      }
       if (DESTRUCTIVE_SQL_REGEX.test(target.sql) && !body.confirmDestructive) {
         return jsonError(
           "This migration includes altering or destructive SQL statements. Explicit confirmation is required before applying.",

@@ -13,6 +13,7 @@ import {
   detectLanguageFromPath,
 } from "@/lib/projects/templates";
 import { resolveUserProviderKey } from "@/lib/ai/client";
+import { sanitizeRelativeProjectPath, validateGithubRepoUrl } from "@/lib/security/paths";
 
 export const dynamic = "force-dynamic";
 
@@ -60,13 +61,7 @@ async function fetchGithubRepoFiles(
   repoUrl: string,
   githubToken: string | null
 ): Promise<Array<{ path: string; content: string }>> {
-  const cleaned = repoUrl.trim().replace(/\.git$/, "");
-  const match = cleaned.match(/github\.com\/([^/]+)\/([^/]+)/i);
-  if (!match) {
-    throw new Error("Invalid GitHub repository URL. Expected https://github.com/owner/repo");
-  }
-  const owner = match[1];
-  const repo = match[2];
+  const { owner, repo } = validateGithubRepoUrl(repoUrl);
 
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
@@ -74,19 +69,25 @@ async function fetchGithubRepoFiles(
   };
   if (githubToken) headers.Authorization = `Bearer ${githubToken}`;
 
-  const repoMetaRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers });
+  const encodedOwner = encodeURIComponent(owner);
+  const encodedRepo = encodeURIComponent(repo);
+
+  const repoMetaRes = await fetch(
+    `https://api.github.com/repos/${encodedOwner}/${encodedRepo}`,
+    { headers }
+  );
   if (!repoMetaRes.ok) {
-    throw new Error(`GitHub API error (${repoMetaRes.status}): ${await repoMetaRes.text()}`);
+    throw new Error(`Unable to read GitHub repository (HTTP ${repoMetaRes.status}).`);
   }
   const meta = (await repoMetaRes.json()) as { default_branch?: string };
   const branch = meta.default_branch || "main";
 
   const treeRes = await fetch(
-    `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`,
+    `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
     { headers }
   );
   if (!treeRes.ok) {
-    throw new Error(`Failed to fetch repository tree (${treeRes.status}).`);
+    throw new Error(`Failed to fetch repository tree (HTTP ${treeRes.status}).`);
   }
   const treeData = (await treeRes.json()) as {
     tree?: Array<{ path: string; type: string; size?: number }>;
@@ -94,24 +95,35 @@ async function fetchGithubRepoFiles(
 
   const allowedExtensions = /\.(ts|tsx|js|jsx|json|css|html|sql|md|py|rules)$/i;
   const candidateFiles = (treeData.tree ?? [])
-    .filter(
-      (entry) =>
-        entry.type === "blob" &&
-        (entry.size ?? 0) < 200_000 &&
-        allowedExtensions.test(entry.path) &&
-        !entry.path.includes("node_modules/") &&
-        !entry.path.startsWith(".git/")
-    )
+    .filter((entry) => {
+      if (
+        entry.type !== "blob" ||
+        (entry.size ?? 0) >= 200_000 ||
+        !allowedExtensions.test(entry.path) ||
+        entry.path.includes("node_modules/") ||
+        entry.path.startsWith(".git/")
+      ) {
+        return false;
+      }
+      try {
+        sanitizeRelativeProjectPath(entry.path);
+        return true;
+      } catch {
+        return false;
+      }
+    })
     .slice(0, 35);
 
   const files: Array<{ path: string; content: string }> = [];
   for (const item of candidateFiles) {
+    const cleanPath = sanitizeRelativeProjectPath(item.path);
+    const encodedPath = cleanPath.split("/").map(encodeURIComponent).join("/");
     const rawRes = await fetch(
-      `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${item.path}`,
+      `https://raw.githubusercontent.com/${encodedOwner}/${encodedRepo}/${encodeURIComponent(branch)}/${encodedPath}`,
       { headers: githubToken ? { Authorization: `Bearer ${githubToken}` } : undefined }
     );
     if (rawRes.ok) {
-      files.push({ path: item.path, content: await rawRes.text() });
+      files.push({ path: cleanPath, content: await rawRes.text() });
     }
   }
   return files;
@@ -147,11 +159,14 @@ export async function POST(req: Request) {
         STARTER_TEMPLATES[0];
       seedFiles = tpl.files;
     } else if (body.creationSource === "upload" && body.uploadedFiles?.length) {
-      seedFiles = body.uploadedFiles.map((f) => ({
-        path: f.path.replace(/^\/+/, ""),
-        language: detectLanguageFromPath(f.path),
-        content: f.content,
-      }));
+      seedFiles = body.uploadedFiles.slice(0, 50).map((f) => {
+        const cleanPath = sanitizeRelativeProjectPath(f.path);
+        return {
+          path: cleanPath,
+          language: detectLanguageFromPath(cleanPath),
+          content: f.content,
+        };
+      });
     } else if (body.creationSource === "github" && body.githubRepoUrl) {
       const ghToken = await resolveUserProviderKey(user.id, "github");
       const imported = await fetchGithubRepoFiles(body.githubRepoUrl, ghToken);
@@ -183,7 +198,7 @@ export async function POST(req: Request) {
       deployment_status: "not_deployed",
       preview_url: `/preview/${projectId}`,
       production_url: null,
-      is_featured_on_home: true,
+      is_featured_on_home: false,
       file_count: seedFiles.length,
       last_activity_at: ts,
       created_at: ts,

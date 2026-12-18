@@ -26,6 +26,12 @@ export default function RecoverPage() {
       await sendPasswordResetEmail(auth, email);
       setSent(true);
     } catch (err) {
+      const code = (err as { code?: string })?.code ?? "";
+      if (code === "auth/user-not-found") {
+        // Avoid disclosing whether an email address is registered
+        setSent(true);
+        return;
+      }
       setError(err instanceof Error ? err.message : "Failed to send reset email.");
     } finally {
       setLoading(false);

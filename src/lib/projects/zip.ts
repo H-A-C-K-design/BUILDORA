@@ -1,3 +1,5 @@
+import { sanitizeRelativeProjectPath } from "../security/paths.ts";
+
 /**
  * Minimal zero-dependency ZIP archive generator (Store method, CRC-32 verified)
  * for exporting real generated projects from Buildora AI.
@@ -21,7 +23,7 @@ export function createZipBuffer(
   let offset = 0;
 
   for (const file of files) {
-    const cleanName = file.path.replace(/^\/+/, "");
+    const cleanName = sanitizeRelativeProjectPath(file.path);
     const nameBuf = Buffer.from(cleanName, "utf8");
     const dataBuf = Buffer.from(file.content, "utf8");
     const crc = crc32(dataBuf);

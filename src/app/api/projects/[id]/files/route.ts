@@ -8,6 +8,7 @@ import {
 } from "@/lib/db/firestore-store";
 import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
 import { detectLanguageFromPath } from "@/lib/projects/templates";
+import { sanitizeRelativeProjectPath } from "@/lib/security/paths";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export async function GET(
     const project = await getOwnedProject(id, user.id);
     if (!project) return jsonError("Project not found", 404);
 
-    const files = await listProjectFiles(id);
+    const files = await listProjectFiles(id, user.id);
     return jsonOk({ files });
   } catch (err) {
     return handleApiError(err);
@@ -49,12 +50,22 @@ export async function POST(
     if (!project) return jsonError("Project not found", 404);
 
     const body = upsertFileSchema.parse(await req.json());
-    const cleanPath = body.path.replace(/^\/+/, "");
+    let cleanPath: string;
+    let renameFrom: string | undefined;
+    try {
+      cleanPath = sanitizeRelativeProjectPath(body.path);
+      if (body.renameFrom) {
+        renameFrom = sanitizeRelativeProjectPath(body.renameFrom);
+      }
+    } catch (e) {
+      return jsonError(e instanceof Error ? e.message : "Invalid file path.", 400);
+    }
+
     const language = detectLanguageFromPath(cleanPath);
     const bytes = Buffer.byteLength(body.content, "utf8");
 
-    if (body.renameFrom && body.renameFrom.replace(/^\/+/, "") !== cleanPath) {
-      await deleteProjectFile(id, body.renameFrom);
+    if (renameFrom && renameFrom !== cleanPath) {
+      await deleteProjectFile(id, renameFrom);
     }
 
     await upsertProjectFile({
@@ -85,7 +96,12 @@ export async function DELETE(
     if (!project) return jsonError("Project not found", 404);
 
     const body = deleteFileSchema.parse(await req.json());
-    const cleanPath = body.path.replace(/^\/+/, "");
+    let cleanPath: string;
+    try {
+      cleanPath = sanitizeRelativeProjectPath(body.path);
+    } catch (e) {
+      return jsonError(e instanceof Error ? e.message : "Invalid file path.", 400);
+    }
     await deleteProjectFile(id, cleanPath);
 
     return jsonOk({ deleted: true, path: cleanPath });

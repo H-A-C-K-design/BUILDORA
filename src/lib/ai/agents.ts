@@ -16,11 +16,13 @@ import {
 import { bundleProjectPreview } from "@/lib/preview/bundler";
 import {
   computeOverallRisk,
+  redactSecretsInText,
   runStaticSecurityScan,
   type ProjectFileInput,
   type SecurityFindingDraft,
 } from "@/lib/security/scanner";
 import { detectLanguageFromPath } from "@/lib/projects/templates";
+import { sanitizeRelativeProjectPath } from "@/lib/security/paths";
 
 export type AgentName =
   | "Planner"
@@ -135,7 +137,7 @@ export async function* orchestrateBuildWorkflow(opts: {
     throw new Error("Project not found.");
   }
 
-  const existingFilesRaw = await listProjectFiles(opts.projectId);
+  const existingFilesRaw = await listProjectFiles(opts.projectId, opts.userId);
   const existingFiles: ProjectFileInput[] = existingFilesRaw.map((f) => ({
     path: f.path,
     language: f.language,
@@ -560,7 +562,12 @@ ${existingFilesContext}`;
       let match: RegExpExecArray | null;
 
       while ((match = fileRegex.exec(fullAssistantResponse)) !== null) {
-        const filePath = match[1].trim().replace(/^\/+/, "");
+        let filePath: string;
+        try {
+          filePath = sanitizeRelativeProjectPath(match[1]);
+        } catch {
+          continue;
+        }
         const action = (match[2] === "delete" ? "delete" : "upsert") as "upsert" | "delete";
         let content = match[3].replace(/^\r?\n/, "").replace(/\r?\n$/, "");
         const fenceMatch = content.match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
@@ -722,7 +729,7 @@ ${existingFilesContext}`;
     }
   }
 
-  const currentFilesRaw = await listProjectFiles(opts.projectId);
+  const currentFilesRaw = await listProjectFiles(opts.projectId, opts.userId);
   const currentFiles: ProjectFileInput[] = currentFilesRaw.map((f) => ({
     path: f.path,
     language: f.language,
@@ -926,7 +933,7 @@ export async function executeProjectSecurityScan(opts: {
   if (opts.useAiReview && opts.files.length > 0) {
     try {
       const codeBundle = opts.files
-        .map((f) => `FILE: ${f.path}\n${f.content.slice(0, 4000)}`)
+        .map((f) => `FILE: ${f.path}\n${redactSecretsInText(f.content.slice(0, 4000))}`)
         .join("\n\n---\n\n")
         .slice(0, 28000);
 

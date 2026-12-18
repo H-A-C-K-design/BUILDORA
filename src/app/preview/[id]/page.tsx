@@ -46,7 +46,7 @@ export default async function StandalonePreviewPage({
     );
   }
 
-  const files = await listProjectFiles(id);
+  const files = await listProjectFiles(id, user.id);
   const bundled = await bundleProjectPreview(
     files.map((f) => ({ path: f.path, language: f.language, content: f.content })),
     project.name

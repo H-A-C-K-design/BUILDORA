@@ -4,6 +4,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { getOwnedProject, listProjectFiles } from "@/lib/db/firestore-store";
 import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
 import { executeProjectSecurityScan } from "@/lib/ai/agents";
+import { sanitizeDownloadFilename } from "@/lib/security/paths";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -106,7 +108,7 @@ export async function GET(
         status: 200,
         headers: {
           "Content-Type": "text/markdown; charset=utf-8",
-          "Content-Disposition": `attachment; filename="${project.slug}-security-report.md"`,
+          "Content-Disposition": `attachment; filename="${sanitizeDownloadFilename(project.slug)}-security-report.md"`,
         },
       });
     }
@@ -126,10 +128,21 @@ export async function POST(
     const { id: projectId } = await context.params;
     const body = runScanSchema.parse(await req.json().catch(() => ({})));
 
+    const rl = checkRateLimit({ key: `security_scan:${user.id}`, limit: 15, windowMs: 300_000 });
+    if (!rl.allowed) {
+      return jsonError("Rate limit exceeded for security scans. Please wait before retrying.", 429);
+    }
+
     const project = await getOwnedProject(projectId, user.id);
     if (!project) return jsonError("Project not found", 404);
+    if (body.useAiReview && user.creditsRemaining <= 0) {
+      return jsonError(
+        "Insufficient AI credits for AI Security Agent review. Run static-only checks or replenish credits.",
+        402
+      );
+    }
 
-    const files = await listProjectFiles(projectId);
+    const files = await listProjectFiles(projectId, user.id);
     const scanResult = await executeProjectSecurityScan({
       userId: user.id,
       projectId,

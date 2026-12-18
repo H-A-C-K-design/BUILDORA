@@ -41,7 +41,7 @@ rules_version = '2';
 //   - user_id: string (required, == request.auth.uid on create, IMMUTABLE on update)
 //   - name: string (required, 2..100 chars)
 //   - owner_name: string | null (optional, null or 0..100 chars)
-//   - slug: string (optional, 1..120 chars)
+//   - slug: string (optional, 1..120 chars, matches ^[a-z0-9-]+$)
 //   - description: string (optional, 0..2000 chars)
 //   - application_type: string (optional, 1..80 chars)
 //   - framework: string (optional, 1..80 chars)
@@ -62,11 +62,11 @@ rules_version = '2';
 //
 // Collection: project_files
 // Document ID: {fileId}
-// Client Access: Owner read, create, update, delete.
+// Client Access: Owner read, create (requires owned existing parent project), update, delete.
 // Fields:
 //   - user_id: string (required, == request.auth.uid on create, IMMUTABLE on update)
 //   - project_id: string (required, 1..128 chars, IMMUTABLE on update)
-//   - path: string (required, 1..260 chars, no '..' path traversal)
+//   - path: string (required, 1..260 chars, no '..' path traversal, backslashes, or CR/LF)
 //   - content: string (required, 0..1000000 chars)
 //   - language: string (optional, 1..50 chars)
 //   - size_bytes: int (optional, 0..1048576)
@@ -76,7 +76,7 @@ rules_version = '2';
 //
 // Collection: project_versions
 // Document ID: {versionId}
-// Client Access: Owner read, create; update and delete DENIED (immutable snapshots).
+// Client Access: Owner read, create (requires owned existing parent project); update and delete DENIED (immutable snapshots).
 // Fields:
 //   - user_id: string (required, == request.auth.uid on create)
 //   - project_id: string (required, 1..128 chars)
@@ -90,7 +90,7 @@ rules_version = '2';
 //
 // Collection: conversations
 // Document ID: {convId}
-// Client Access: Owner read, create, update, delete.
+// Client Access: Owner read, create (requires owned existing parent project), update, delete.
 // Fields:
 //   - user_id: string (required, == request.auth.uid on create, IMMUTABLE on update)
 //   - project_id: string (required, 1..128 chars, IMMUTABLE on update)
@@ -101,7 +101,7 @@ rules_version = '2';
 //
 // Collection: messages
 // Document ID: {msgId}
-// Client Access: Owner read, create; update and delete DENIED (immutable log).
+// Client Access: Owner read, create (requires owned existing parent conversation and parent project); update and delete DENIED (immutable log).
 // Fields:
 //   - user_id: string (required, == request.auth.uid on create)
 //   - conversation_id: string (required, 1..128 chars)
@@ -246,7 +246,7 @@ service cloud.firestore {
         val.size() <= 500 &&
         (val.matches("^https://.*") ||
          val.matches("^http://.*") ||
-         val.matches("^/[a-zA-Z0-9._/?=&%-]*$"));
+         val.matches("^/([a-zA-Z0-9._?=&%-][a-zA-Z0-9._/?=&%-]*)?$"));
     }
 
     // Validate optional nullable safe relative path or http(s) URL
@@ -300,6 +300,49 @@ service cloud.firestore {
       return !(field in data) ||
         (data[field] is list && data[field].size() <= maxSize) ||
         (data[field] is map && data[field].keys().size() <= maxSize);
+    }
+
+    // Validate Firestore document ID before interpolating into get()/exists() paths
+    function isValidDocId(docId) {
+      return docId is string &&
+        docId.size() >= 1 &&
+        docId.size() <= 128 &&
+        docId != "." &&
+        docId != ".." &&
+        docId.matches("^[^/\\\\\\r\\n]+$") &&
+        !docId.matches("^__.*__$");
+    }
+
+    // Verify parent project exists and is owned by the authenticated caller
+    function isOwnedParentProject(projectId) {
+      return isValidDocId(projectId) &&
+        exists(/databases/$(database)/documents/projects/$(projectId)) &&
+        get(/databases/$(database)/documents/projects/$(projectId)).data.user_id == request.auth.uid;
+    }
+
+    // Verify parent conversation doc exists, belongs to caller, and resolves to an owned project
+    function isOwnedMessageConversationDoc(convDoc, data) {
+      return convDoc != null &&
+        'user_id' in convDoc.data &&
+        convDoc.data.user_id == request.auth.uid &&
+        (
+          ('project_id' in data &&
+           (!('project_id' in convDoc.data) || convDoc.data.project_id == data.project_id) &&
+           isOwnedParentProject(data.project_id)) ||
+          (!('project_id' in data) &&
+           'project_id' in convDoc.data &&
+           isOwnedParentProject(convDoc.data.project_id))
+        );
+    }
+
+    // Verify message parent conversation and parent project ownership without redundant lookups
+    function isOwnedMessageParents(data) {
+      return isValidDocId(data.conversation_id) &&
+        exists(/databases/$(database)/documents/conversations/$(data.conversation_id)) &&
+        isOwnedMessageConversationDoc(
+          get(/databases/$(database)/documents/conversations/$(data.conversation_id)),
+          data
+        );
     }
 
     // ===============================================================
@@ -402,6 +445,7 @@ service cloud.firestore {
         isValidString(data.name, 2, 100) &&
         isValidOptionalNullableString(data, 'owner_name', 0, 100) &&
         isValidOptionalString(data, 'slug', 1, 120) &&
+        (!('slug' in data) || data.slug.matches("^[a-z0-9-]+$")) &&
         isValidOptionalString(data, 'description', 0, 2000) &&
         isValidOptionalString(data, 'application_type', 1, 80) &&
         isValidOptionalString(data, 'framework', 1, 80) &&
@@ -441,7 +485,7 @@ service cloud.firestore {
         isValidString(data.project_id, 1, 128) &&
         isValidString(data.path, 1, 260) &&
         !data.path.matches("(^|.*/)\\.\\.((/.*)|$)") &&
-        !data.path.matches(".*\\\\\\.\\..*") &&
+        data.path.matches("^[^\\\\\\r\\n]+$") &&
         isValidString(data.content, 0, 1000000) &&
         isValidOptionalString(data, 'language', 1, 50) &&
         isValidOptionalInt(data, 'size_bytes', 0, 1048576) &&
@@ -563,12 +607,13 @@ service cloud.firestore {
       allow delete: if isDocOwner();
     }
 
-    // 4. project_files/{fileId}: Owner-only read/create/update/delete with strict path & size checks.
+    // 4. project_files/{fileId}: Owner-only read/create/update/delete with strict path, size & parent-project checks.
     match /project_files/{fileId} {
       allow read: if isDocOwner();
       allow create: if isAuthenticated() &&
         uidUnchanged() &&
-        isValidProjectFile(request.resource.data);
+        isValidProjectFile(request.resource.data) &&
+        isOwnedParentProject(request.resource.data.project_id);
       allow update: if isDocOwner() &&
         uidNotModified() &&
         isValidProjectFile(request.resource.data) &&
@@ -576,21 +621,23 @@ service cloud.firestore {
       allow delete: if isDocOwner();
     }
 
-    // 5. project_versions/{versionId}: Owner-only read/create; immutable snapshots after creation.
+    // 5. project_versions/{versionId}: Owner-only read/create (with parent-project check); immutable snapshots.
     match /project_versions/{versionId} {
       allow read: if isDocOwner();
       allow create: if isAuthenticated() &&
         uidUnchanged() &&
-        isValidProjectVersion(request.resource.data);
+        isValidProjectVersion(request.resource.data) &&
+        isOwnedParentProject(request.resource.data.project_id);
       allow update, delete: if false;
     }
 
-    // 6. conversations/{convId}: Owner-only read/create/update/delete.
+    // 6. conversations/{convId}: Owner-only read/create/update/delete with parent-project check on create.
     match /conversations/{convId} {
       allow read: if isDocOwner();
       allow create: if isAuthenticated() &&
         uidUnchanged() &&
-        isValidConversation(request.resource.data);
+        isValidConversation(request.resource.data) &&
+        isOwnedParentProject(request.resource.data.project_id);
       allow update: if isDocOwner() &&
         uidNotModified() &&
         isValidConversation(request.resource.data) &&
@@ -598,12 +645,13 @@ service cloud.firestore {
       allow delete: if isDocOwner();
     }
 
-    // 7. messages/{msgId}: Owner-only read/create; immutable audit log after creation.
+    // 7. messages/{msgId}: Owner-only read/create (with parent conversation & project checks); immutable audit log.
     match /messages/{msgId} {
       allow read: if isDocOwner();
       allow create: if isAuthenticated() &&
         uidUnchanged() &&
-        isValidMessage(request.resource.data);
+        isValidMessage(request.resource.data) &&
+        isOwnedMessageParents(request.resource.data);
       allow update, delete: if false;
     }
 

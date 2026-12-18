@@ -59,10 +59,12 @@ export async function GET(
 
     const messages = msgSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreMessage, "id">) }))
+      .filter((m) => m.user_id === user.id)
       .sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
 
     const agentTasks = tasksSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreAgentTask, "id">) }))
+      .filter((t) => t.user_id === user.id)
       .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))
       .slice(0, 25);
 

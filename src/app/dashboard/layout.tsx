@@ -69,7 +69,7 @@ export default async function DashboardLayout({
                 : "MISSING"}
               {fbHealth.error && (
                 <p className="text-[10px] text-[#6F0D10] mt-1 normal-case">
-                  {fbHealth.error}
+                  Check server logs and Firebase credentials.
                 </p>
               )}
             </div>

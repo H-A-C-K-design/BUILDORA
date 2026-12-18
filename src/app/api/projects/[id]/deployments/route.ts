@@ -104,6 +104,13 @@ export async function POST(
 
     if (rawBody.action === "create") {
       const body = createDeploymentSchema.parse(rawBody);
+      if (body.versionId) {
+        const verSnap = await db.collection("project_versions").doc(body.versionId).get();
+        const ver = verSnap.exists ? (verSnap.data() as FirestoreProjectVersion) : null;
+        if (!ver || ver.project_id !== projectId || ver.user_id !== user.id) {
+          return jsonError("Version snapshot not found", 404);
+        }
+      }
       const envKeys = body.envVars.map((e) => e.key);
       const encryptedEnv =
         body.envVars.length > 0 ? encryptSecret(JSON.stringify(body.envVars)) : null;
@@ -151,7 +158,7 @@ export async function POST(
         updated_at: nowIso(),
       });
 
-      const files = await listProjectFiles(projectId);
+      const files = await listProjectFiles(projectId, user.id);
       const compile = await bundleProjectPreview(
         files.map((f) => ({ path: f.path, language: f.language, content: f.content })),
         project.name
@@ -275,7 +282,10 @@ export async function POST(
         const verSnap = await db.collection("project_versions").doc(String(dep.version_id)).get();
         if (verSnap.exists) {
           const ver = verSnap.data() as FirestoreProjectVersion;
-          const currFiles = await listProjectFiles(projectId);
+          if (ver.project_id !== projectId || ver.user_id !== user.id) {
+            return jsonError("Version snapshot not found", 404);
+          }
+          const currFiles = await listProjectFiles(projectId, user.id);
           for (const f of currFiles) {
             await deleteProjectFile(projectId, f.path);
           }

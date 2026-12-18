@@ -198,7 +198,10 @@ export async function getOwnedProject(
   return { id: doc.id, ...data };
 }
 
-export async function listProjectFiles(projectId: string): Promise<FirestoreProjectFile[]> {
+export async function listProjectFiles(
+  projectId: string,
+  ownerUserId?: string
+): Promise<FirestoreProjectFile[]> {
   const db = getAdminDb();
   const snap = await db
     .collection("project_files")
@@ -206,6 +209,7 @@ export async function listProjectFiles(projectId: string): Promise<FirestoreProj
     .get();
   return snap.docs
     .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreProjectFile, "id">) }))
+    .filter((f) => !ownerUserId || f.user_id === ownerUserId)
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
@@ -264,7 +268,10 @@ export async function syncProjectFileCount(projectId: string) {
     .catch(() => {});
 }
 
-export async function listProjectVersions(projectId: string): Promise<FirestoreProjectVersion[]> {
+export async function listProjectVersions(
+  projectId: string,
+  ownerUserId?: string
+): Promise<FirestoreProjectVersion[]> {
   const db = getAdminDb();
   const snap = await db
     .collection("project_versions")
@@ -272,6 +279,7 @@ export async function listProjectVersions(projectId: string): Promise<FirestoreP
     .get();
   return snap.docs
     .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreProjectVersion, "id">) }))
+    .filter((v) => !ownerUserId || v.user_id === ownerUserId)
     .sort((a, b) => b.version_number - a.version_number);
 }
 
@@ -284,11 +292,11 @@ export async function createProjectVersionSnapshot(opts: {
   files?: Array<{ path: string; language: string; content: string }>;
 }): Promise<FirestoreProjectVersion> {
   const db = getAdminDb();
-  const existing = await listProjectVersions(opts.projectId);
+  const existing = await listProjectVersions(opts.projectId, opts.userId);
   const nextNum = (existing[0]?.version_number ?? 0) + 1;
   const filesList =
     opts.files ??
-    (await listProjectFiles(opts.projectId)).map((f) => ({
+    (await listProjectFiles(opts.projectId, opts.userId)).map((f) => ({
       path: f.path,
       language: f.language,
       content: f.content,

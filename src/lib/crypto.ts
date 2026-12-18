@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 
-const FALLBACK_KEY_SEED = "buildora-local-dev-key-change-ENCRYPTION_KEY-in-env";
-
 function getKeyBuffer(): Buffer {
-  const raw = process.env.ENCRYPTION_KEY?.trim() || process.env.JWT_SECRET?.trim() || FALLBACK_KEY_SEED;
+  const raw = process.env.ENCRYPTION_KEY?.trim();
+  if (!raw || raw.length < 32) {
+    throw new Error(
+      "ENCRYPTION_KEY must be configured with at least 32 characters to encrypt or decrypt secrets."
+    );
+  }
   return crypto.createHash("sha256").update(raw).digest();
 }
 

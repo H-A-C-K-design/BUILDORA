@@ -5,9 +5,13 @@ import { nowIso, type FirestoreConversation } from "@/lib/db/firestore-store";
 import { handleApiError, jsonError } from "@/lib/api/responses";
 import { orchestrateBuildWorkflow, type AgentName } from "@/lib/ai/agents";
 import { AiConfigurationError } from "@/lib/ai/client";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const ALLOWED_ATTACHMENT_MIME_RE =
+  /^(image\/(png|jpeg|jpg|webp|gif)|text\/(plain|markdown|csv|html|css|javascript)|application\/json)$/i;
 
 const streamSchema = z.object({
   conversationId: z.string().min(1),
@@ -19,12 +23,13 @@ const streamSchema = z.object({
   attachments: z
     .array(
       z.object({
-        name: z.string(),
-        mimeType: z.string(),
-        textContent: z.string().optional(),
-        base64Data: z.string().optional(),
+        name: z.string().trim().min(1).max(120),
+        mimeType: z.string().regex(ALLOWED_ATTACHMENT_MIME_RE, "Unsupported attachment MIME type"),
+        textContent: z.string().max(60_000).optional(),
+        base64Data: z.string().max(2_000_000).optional(),
       })
     )
+    .max(5, "Maximum 5 attachments per prompt")
     .optional(),
 });
 
@@ -34,6 +39,13 @@ export async function POST(
 ) {
   try {
     const user = await requireAuthenticatedUser();
+    const rl = checkRateLimit({ key: `builder_stream:${user.id}`, limit: 20, windowMs: 300_000 });
+    if (!rl.allowed) {
+      return jsonError("Rate limit exceeded for AI builder requests. Please wait before retrying.", 429);
+    }
+    if (user.creditsRemaining <= 0) {
+      return jsonError("No AI credits remaining. Replenish credits to continue building.", 402);
+    }
     const { id: projectId } = await context.params;
     const body = streamSchema.parse(await req.json());
     const db = getAdminDb();
@@ -94,9 +106,10 @@ export async function POST(
           const message =
             err instanceof AiConfigurationError
               ? err.message
-              : err instanceof Error
+              : err instanceof Error &&
+                (err.message === "ABORTED_BY_USER" || process.env.NODE_ENV !== "production")
               ? err.message
-              : "Builder stream failed";
+              : "Builder generation failed. Please try again.";
           const code =
             err instanceof AiConfigurationError
               ? "AI_NOT_CONFIGURED"

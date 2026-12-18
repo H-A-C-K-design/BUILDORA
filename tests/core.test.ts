@@ -5,6 +5,13 @@ import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/s
 import { bundleProjectPreview } from "../src/lib/preview/bundler.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
 import { normalizeModelId } from "../src/lib/ai/models.ts";
+import {
+  sanitizeDownloadFilename,
+  sanitizeRelativeProjectPath,
+  validateGithubRepoUrl,
+} from "../src/lib/security/paths.ts";
+import { assertSafeExternalPgUrl } from "../src/lib/security/network.ts";
+import { checkRateLimit } from "../src/lib/security/rate-limit.ts";
 
 test("Model router resolves Gemini 4, OpenAI, and Anthropic Claude models", () => {
   assert.deepEqual(normalizeModelId("gemini-4-hydrogen"), {
@@ -25,27 +32,39 @@ test("Model router resolves Gemini 4, OpenAI, and Anthropic Claude models", () =
   });
 });
 
-test("AES-256-GCM encrypts, decrypts, and masks credentials", () => {
+test("AES-256-GCM fails closed without ENCRYPTION_KEY and encrypts/decrypts with strong key", () => {
+  const prev = process.env.ENCRYPTION_KEY;
+  delete process.env.ENCRYPTION_KEY;
+  assert.throws(() => encryptSecret("secret-value"), /ENCRYPTION_KEY/);
+
+  process.env.ENCRYPTION_KEY = "short";
+  assert.throws(() => encryptSecret("secret-value"), /ENCRYPTION_KEY/);
+
+  process.env.ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef";
   const secret = "postgresql://user:supersecret@db.example.com:5432/prod";
   const encrypted = encryptSecret(secret);
   assert.notEqual(encrypted, secret);
   assert.equal(encrypted.split(".").length, 3);
   assert.equal(decryptSecret(encrypted), secret);
   assert.equal(maskSecret(secret).includes("supersecret"), false);
+  if (prev !== undefined) process.env.ENCRYPTION_KEY = prev;
+  else delete process.env.ENCRYPTION_KEY;
 });
 
-test("Static security scanner distinguishes confirmed vulnerabilities from clean code", () => {
+test("Static security scanner detects vulnerabilities and redacts secret snippets", () => {
+  const sampleGoogleKey = ["AIzaSyD", "1234567890ABCDEFGHIJKLMNOPQRSTUV"].join("");
   const vulnerable = [
     {
       path: "src/api.ts",
       language: "typescript",
-      content: `const apiKey = "AIzaSyD1234567890ABCDEFGHIJKLMNOPQRSTUV";\nconst q = pool.query(\`SELECT * FROM users WHERE id = \${userId}\`);`,
+      content: `const apiKey = "${sampleGoogleKey}";\nconst q = pool.query(\`SELECT * FROM users WHERE id = \${userId}\`);`,
     },
   ];
   const findings = runStaticSecurityScan(vulnerable);
   assert.equal(findings.length >= 2, true);
   assert.equal(findings.some((f) => f.severity === "critical" && f.confidence === "confirmed"), true);
   assert.equal(findings.some((f) => f.category === "SQL Injection" && f.confidence === "confirmed"), true);
+  assert.equal(findings.every((f) => !(f.codeSnippet ?? "").includes(sampleGoogleKey)), true);
   assert.equal(computeOverallRisk(findings), "critical");
 
   const clean = [
@@ -57,6 +76,31 @@ test("Static security scanner distinguishes confirmed vulnerabilities from clean
   ];
   assert.equal(runStaticSecurityScan(clean).length, 0);
   assert.equal(computeOverallRisk([]), "clean");
+});
+
+test("Path sanitizer, ZIP exporter, GitHub URL validator, SSRF guard, and rate limiter enforce security bounds", async () => {
+  assert.equal(sanitizeRelativeProjectPath("/src/App.tsx"), "src/App.tsx");
+  assert.throws(() => sanitizeRelativeProjectPath("../../etc/passwd"));
+  assert.throws(() => sanitizeRelativeProjectPath("src\\..\\evil.ts"));
+  assert.throws(() => createZipBuffer([{ path: "../../evil.txt", content: "x" }]));
+  assert.equal(sanitizeDownloadFilename('my-app"; evil'), "my-appevil");
+
+  assert.deepEqual(validateGithubRepoUrl("https://github.com/vercel/next.js"), {
+    owner: "vercel",
+    repo: "next.js",
+  });
+  assert.throws(() => validateGithubRepoUrl("https://evil.com/github.com/a/b"));
+  assert.throws(() => validateGithubRepoUrl("http://github.com/a/b"));
+
+  await assert.rejects(() => assertSafeExternalPgUrl("postgresql://u:p@127.0.0.1:5432/db"));
+  await assert.rejects(() => assertSafeExternalPgUrl("postgresql://u:p@169.254.169.254:5432/db"));
+  await assert.rejects(() => assertSafeExternalPgUrl("postgresql://u:p@localhost:5432/db"));
+  await assert.rejects(() => assertSafeExternalPgUrl("http://1.1.1.1/not-postgres"));
+
+  const key = `test-rl-${Date.now()}`;
+  assert.equal(checkRateLimit({ key, limit: 2, windowMs: 10_000 }).allowed, true);
+  assert.equal(checkRateLimit({ key, limit: 2, windowMs: 10_000 }).allowed, true);
+  assert.equal(checkRateLimit({ key, limit: 2, windowMs: 10_000 }).allowed, false);
 });
 
 test("esbuild preview bundler compiles multi-file React/TSX and catches syntax errors", async () => {
@@ -91,6 +135,24 @@ test("esbuild preview bundler compiles multi-file React/TSX and catches syntax e
   );
   assert.equal(bad.success, false);
   assert.equal(bad.errors.length > 0, true);
+
+  const escaped = await bundleProjectPreview(
+    [
+      {
+        path: "src/styles.css",
+        language: "css",
+        content: `body { color: red; }</style><script>alert(1)</script>`,
+      },
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `import React from "react"; import "./styles.css"; export default function App() { return <div>Safe</div>; }`,
+      },
+    ],
+    `Test</title><script>alert(1)</script>`
+  );
+  assert.equal(escaped.html.includes("</title><script>alert(1)</script>"), false);
+  assert.equal(escaped.html.includes("}</style><script>alert(1)"), false);
 });
 
 test("ZIP exporter builds valid PKZIP headers for project downloads", () => {

@@ -20,6 +20,7 @@ export default function AccountPage() {
       created_at: string;
     }>
   >([]);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +52,7 @@ export default function AccountPage() {
         fullName,
         company,
         bio,
-        ...(newPassword ? { newPassword } : {}),
+        ...(newPassword ? { currentPassword, newPassword } : {}),
       }),
     });
     const data = await res.json();
@@ -59,6 +60,7 @@ export default function AccountPage() {
       setError(data.error || "Update failed");
       return;
     }
+    setCurrentPassword("");
     setNewPassword("");
     setMsg("Account profile updated in Cloud Firestore.");
   };
@@ -144,7 +146,15 @@ export default function AccountPage() {
             </p>
             <input
               type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Current password (required to change)"
+              className="w-full bg-white border border-[#141414]/20 px-3 py-2 text-xs"
+            />
+            <input
+              type="password"
               minLength={8}
+              maxLength={128}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="New password (8+ chars)"

@@ -2,16 +2,25 @@ import { z } from "zod";
 import { getAdminAuth } from "@/lib/firebase/admin";
 import { ensureUserDocuments } from "@/lib/db/firestore-store";
 import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const registerSchema = z.object({
   email: z.string().trim().email().toLowerCase(),
-  password: z.string().min(8),
+  password: z.string().min(8).max(128),
   fullName: z.string().trim().min(2).max(80),
   company: z.string().trim().max(80).optional(),
 });
 
 export async function POST(req: Request) {
   try {
+    const rl = checkRateLimit({
+      key: `auth_register:${getClientIp(req)}`,
+      limit: 10,
+      windowMs: 300_000,
+    });
+    if (!rl.allowed) {
+      return jsonError("Too many registration attempts. Please try again later.", 429);
+    }
     const body = registerSchema.parse(await req.json());
     const adminAuth = getAdminAuth();
 

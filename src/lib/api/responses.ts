@@ -36,6 +36,10 @@ export function handleApiError(err: unknown) {
     if (err.message === "UNAUTHORIZED") {
       return jsonError("Authentication required", 401, { code: "UNAUTHORIZED" });
     }
+    if (process.env.NODE_ENV === "production") {
+      console.error("[buildora:api] Unhandled API error:", err.message);
+      return jsonError("Internal server error", 500);
+    }
     return jsonError(err.message, 500);
   }
   return jsonError("Internal server error", 500);
