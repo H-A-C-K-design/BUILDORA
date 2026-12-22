@@ -87,14 +87,14 @@ export default function CreateProjectPage() {
         return;
       }
 
-      const nextUrl =
-        source === "prompt" && initialPrompt.trim()
-          ? `/dashboard/projects/${data.project.id}/builder?prompt=${encodeURIComponent(
-              initialPrompt.trim()
-            )}`
-          : `/dashboard/projects/${data.project.id}/builder`;
+      if (source === "prompt" && initialPrompt.trim() && typeof window !== "undefined") {
+        sessionStorage.setItem(
+          `buildora:autostart:${data.project.id}`,
+          initialPrompt.trim()
+        );
+      }
 
-      router.push(nextUrl);
+      router.push(`/dashboard/projects/${data.project.id}/builder`);
       router.refresh();
     } catch {
       setError("Network error creating project.");

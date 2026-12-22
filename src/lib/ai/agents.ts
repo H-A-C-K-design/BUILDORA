@@ -144,20 +144,16 @@ export async function* orchestrateBuildWorkflow(opts: {
     content: f.content,
   }));
   const isFollowUp = existingFiles.length > 0;
-  const modelToUse = opts.requestedModel || project.preferred_model;
-
   const existingFilesContext =
     existingFiles.length === 0
-      ? "No existing files in workspace yet (new build)."
+      ? "(No existing files yet — greenfield project.)"
       : existingFiles
-          .map(
-            (f) =>
-              `FILE: ${f.path} (${f.language})\n\`\`\`\n${f.content.slice(0, 6000)}\n\`\`\``
-          )
+          .slice(0, 24)
+          .map((f) => `--- ${f.path} (${f.language}) ---\n${f.content.slice(0, 6000)}`)
           .join("\n\n");
-
+  let activeModel = opts.requestedModel || project.preferred_model;
   let totalTokensUsed = 0;
-  let finalModelUsed = modelToUse;
+  let finalModelUsed = activeModel;
   let nextInteractionId: string | null = opts.previousInteractionId ?? null;
   let finalAssistantSummary = "Build cycle completed.";
   let finalChangedPaths: string[] = [];
@@ -187,7 +183,7 @@ export async function* orchestrateBuildWorkflow(opts: {
     try {
       const plannerResp = await runTextModel({
         userId: opts.userId,
-        requestedModel: modelToUse,
+        requestedModel: activeModel,
         systemInstruction:
           "You are the Buildora Planner Agent. Analyze the user's request and existing files. Return strict JSON describing the architecture plan, pages, APIs, collections/tables needed, and exact file paths to create or modify. If existing files exist, prefer targeted incremental modifications over regenerating everything.",
         prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference}, Auth required: ${project.auth_required})
@@ -220,6 +216,7 @@ ${existingFilesContext}`,
       });
 
       totalTokensUsed += plannerResp.totalTokens;
+      activeModel = plannerResp.modelUsed;
       finalModelUsed = plannerResp.modelUsed;
       plan = extractJsonObject(plannerResp.text);
 
@@ -310,7 +307,7 @@ ${existingFilesContext}`,
     try {
       const dbResp = await runTextModel({
         userId: opts.userId,
-        requestedModel: modelToUse,
+        requestedModel: activeModel,
         systemInstruction:
           "You are the Buildora Database Agent. Return strict JSON containing schema definitions (`migrationSql` for SQL/PostgreSQL OR `firestoreSchema` JSON/rules when Firestore is selected), an array of collection/table names (`tables`), and `summary`. Never include destructive DROP statements unless explicitly requested.",
         prompt: `Project: ${project.name} (Preferred DB: ${project.database_preference})
@@ -336,6 +333,8 @@ ${
       });
 
       totalTokensUsed += dbResp.totalTokens;
+      activeModel = dbResp.modelUsed;
+      finalModelUsed = dbResp.modelUsed;
       const dbJson = extractJsonObject(dbResp.text);
       generatedSchemaText = String(dbJson.migrationSql ?? "");
 
@@ -363,6 +362,7 @@ ${
           .where("project_id", "==", opts.projectId)
           .get();
         for (const cDoc of connsSnap.docs) {
+          if (cDoc.data().user_id !== opts.userId) continue;
           const existingMigs = (cDoc.data().proposed_migrations as unknown[]) || [];
           await cDoc.ref.update({
             proposed_migrations: [
@@ -529,7 +529,7 @@ ${existingFilesContext}`;
     try {
       for await (const chunk of streamTextModel({
         userId: opts.userId,
-        requestedModel: modelToUse,
+        requestedModel: activeModel,
         systemInstruction: systemPrompt,
         prompt: fullUserPrompt,
         attachments: opts.attachments,
@@ -541,6 +541,7 @@ ${existingFilesContext}`;
         } else if (chunk.type === "completed") {
           fullAssistantResponse = chunk.fullText;
           nextInteractionId = chunk.interactionId;
+          activeModel = chunk.modelUsed;
           finalModelUsed = chunk.modelUsed;
           totalTokensUsed += chunk.totalTokens;
 
@@ -556,22 +557,50 @@ ${existingFilesContext}`;
         }
       }
 
-      const fileRegex =
-        /<buildora_file\s+path=["']([^"']+)["'](?:\s+action=["'](upsert|delete)["'])?\s*>([\s\S]*?)<\/buildora_file>/gi;
-      const changedFiles: GeneratedFileChange[] = [];
-      let match: RegExpExecArray | null;
+      const parsedEntries: Array<{ path: string; action: "upsert" | "delete"; content: string }> = [];
 
-      while ((match = fileRegex.exec(fullAssistantResponse)) !== null) {
+      // 1) Primary parser: <buildora_file ...> tags supporting arbitrary attribute order and EOF close
+      const tagRegex =
+        /<buildora_file\b([^>]*)>([\s\S]*?)(?:<\/buildora_file>|(?=<buildora_file\b)|$)/gi;
+      let match: RegExpExecArray | null;
+      while ((match = tagRegex.exec(fullAssistantResponse)) !== null) {
+        const attrs = match[1] ?? "";
+        const pathAttr = attrs.match(/\bpath\s*=\s*["']([^"']+)["']/i)?.[1];
+        if (!pathAttr) continue;
+        const actionAttr = attrs.match(/\baction\s*=\s*["']([^"']+)["']/i)?.[1];
+        const action = (actionAttr?.toLowerCase() === "delete" ? "delete" : "upsert") as
+          | "upsert"
+          | "delete";
+        let content = (match[2] ?? "").replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+        const fenceMatch = content.match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
+        if (fenceMatch) content = fenceMatch[1];
+        parsedEntries.push({ path: pathAttr, action, content });
+      }
+
+      // 2) Fallback parser: markdown headings/labels followed by fenced code blocks
+      if (parsedEntries.length === 0) {
+        const mdBlockRegex =
+          /(?:^|\n)(?:#{1,4}\s*|`|\*\*)([A-Za-z0-9_./-]+\.(?:tsx|ts|jsx|js|css|html|json|sql|py))\b[`*:\s]*\r?\n```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```/g;
+        let mdMatch: RegExpExecArray | null;
+        while ((mdMatch = mdBlockRegex.exec(fullAssistantResponse)) !== null) {
+          parsedEntries.push({
+            path: mdMatch[1],
+            action: "upsert",
+            content: mdMatch[2],
+          });
+        }
+      }
+
+      const changedFiles: GeneratedFileChange[] = [];
+      for (const entry of parsedEntries) {
         let filePath: string;
         try {
-          filePath = sanitizeRelativeProjectPath(match[1]);
+          filePath = sanitizeRelativeProjectPath(entry.path);
         } catch {
           continue;
         }
-        const action = (match[2] === "delete" ? "delete" : "upsert") as "upsert" | "delete";
-        let content = match[3].replace(/^\r?\n/, "").replace(/\r?\n$/, "");
-        const fenceMatch = content.match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
-        if (fenceMatch) content = fenceMatch[1];
+        const action = entry.action;
+        const content = entry.content;
 
         if (action === "delete") {
           await deleteProjectFile(opts.projectId, filePath);
@@ -831,8 +860,9 @@ ${existingFilesContext}`;
       userId: opts.userId,
       projectId: opts.projectId,
       files: currentFiles,
-      requestedModel: modelToUse,
-      useAiReview: Boolean(opts.onlyAgent === "Security" || currentFiles.length <= 18),
+      requestedModel: activeModel,
+      // Keep full LLM code audit on Security Center / Security Agent runs so live builds stay fast
+      useAiReview: Boolean(opts.onlyAgent === "Security"),
       signal: opts.signal,
     });
 
@@ -1056,7 +1086,14 @@ export async function executeProjectSecurityScan(opts: {
       .where("scan_id", "==", opts.retestOfScanId)
       .get();
     for (const pDoc of priorSnap.docs) {
-      const p = pDoc.data() as { status?: string; file_path: string; title: string };
+      const p = pDoc.data() as {
+        user_id?: string;
+        project_id?: string;
+        status?: string;
+        file_path: string;
+        title: string;
+      };
+      if (p.user_id !== opts.userId || p.project_id !== opts.projectId) continue;
       if (p.status !== "open") continue;
       const stillPresent = allFindings.some(
         (f) => f.filePath === p.file_path && f.title === p.title

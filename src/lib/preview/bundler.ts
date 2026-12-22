@@ -216,7 +216,14 @@ export async function bundleProjectPreview(
 import { createRoot } from "react-dom/client";
 import * as EntryMod from "./${entry}";
 
-const RootComponent = EntryMod.default || Object.values(EntryMod).find((v) => typeof v === "function");
+const RootComponent =
+  EntryMod.default ||
+  EntryMod.App ||
+  EntryMod.Home ||
+  EntryMod.Page ||
+  EntryMod.Dashboard ||
+  Object.values(EntryMod).find((v) => typeof v === "function" && /^[A-Z]/.test(v.name || "")) ||
+  Object.values(EntryMod).find((v) => typeof v === "function");
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   constructor(props: { children: React.ReactNode }) {
@@ -257,6 +264,20 @@ if (RootComponent) {
       build.onResolve({ filter: /.*/ }, (args) => {
         if (args.path === virtualBootstrapId) {
           return { path: virtualBootstrapId, namespace: "virtual" };
+        }
+
+        // Built-in browser shims for Next.js framework imports inside live preview
+        if (args.path === "next/navigation") {
+          return { path: "__next_navigation__", namespace: "shim" };
+        }
+        if (args.path === "next/link") {
+          return { path: "__next_link__", namespace: "shim" };
+        }
+        if (args.path === "next/image") {
+          return { path: "__next_image__", namespace: "shim" };
+        }
+        if (args.path === "next/head") {
+          return { path: "__next_head__", namespace: "shim" };
         }
 
         // External browser ESM imports mapped via esm.sh in browser
@@ -300,6 +321,44 @@ if (RootComponent) {
         }
 
         return { path: args.path, external: true };
+      });
+
+      build.onLoad({ filter: /.*/, namespace: "shim" }, (args) => {
+        if (args.path === "__next_navigation__") {
+          return {
+            loader: "ts",
+            contents: `
+              export function useRouter() {
+                return {
+                  push: (url: string) => { if (typeof window !== "undefined") window.location.hash = url; },
+                  replace: (url: string) => { if (typeof window !== "undefined") window.location.hash = url; },
+                  refresh: () => {},
+                  back: () => { if (typeof window !== "undefined") window.history.back(); },
+                };
+              }
+              export function usePathname() { return typeof window !== "undefined" ? window.location.pathname : "/"; }
+              export function useSearchParams() { return new URLSearchParams(typeof window !== "undefined" ? window.location.search : ""); }
+              export function redirect(url: string) { if (typeof window !== "undefined") window.location.hash = url; }
+              export function notFound() {}
+            `,
+          };
+        }
+        if (args.path === "__next_link__") {
+          return {
+            loader: "tsx",
+            contents: `import React from "react"; export default function Link({ href = "#", children, ...props }: any) { return <a href={href} {...props}>{children}</a>; }`,
+          };
+        }
+        if (args.path === "__next_image__") {
+          return {
+            loader: "tsx",
+            contents: `import React from "react"; export default function Image({ src = "", alt = "", fill, priority, unoptimized, ...props }: any) { return <img src={src} alt={alt} {...props} />; }`,
+          };
+        }
+        return {
+          loader: "tsx",
+          contents: `import React from "react"; export default function Head({ children }: any) { return <>{children}</>; }`,
+        };
       });
 
       build.onLoad({ filter: /.*/, namespace: "empty-css" }, () => ({
@@ -371,6 +430,41 @@ if (RootComponent) {
     const jsBundle = result.outputFiles?.[0]?.text ?? "";
     const escapedJs = jsBundle.replace(/<\/script>/gi, "<\\/script>");
 
+    // Auto-resolve any external bare npm packages imported by the compiled bundle via esm.sh
+    const extraImports: Record<string, string> = {};
+    const importSpecRe = /\bfrom\s*["']([^"'.][^"']*)["']|import\s*\(\s*["']([^"'.][^"']*)["']\s*\)/g;
+    const reservedSpecs = new Set([
+      "react",
+      "react/jsx-runtime",
+      "react-dom",
+      "react-dom/client",
+      "lucide-react",
+    ]);
+    let specMatch: RegExpExecArray | null;
+    while ((specMatch = importSpecRe.exec(jsBundle)) !== null) {
+      const spec = (specMatch[1] || specMatch[2] || "").trim();
+      if (
+        spec &&
+        !reservedSpecs.has(spec) &&
+        !spec.startsWith("https://") &&
+        !spec.startsWith("http://") &&
+        /^[a-z0-9@][a-z0-9._/-]*$/i.test(spec)
+      ) {
+        extraImports[spec] = `https://esm.sh/${spec}?external=react,react-dom`;
+      }
+    }
+
+    const importMap = {
+      imports: {
+        react: "https://esm.sh/react@19.1.0",
+        "react/jsx-runtime": "https://esm.sh/react@19.1.0/jsx-runtime",
+        "react-dom": "https://esm.sh/react-dom@19.1.0",
+        "react-dom/client": "https://esm.sh/react-dom@19.1.0/client",
+        "lucide-react": "https://esm.sh/lucide-react@0.511.0?external=react",
+        ...extraImports,
+      },
+    };
+
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -379,15 +473,7 @@ if (RootComponent) {
   <title>${escapeHtml(projectName)}</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script type="importmap">
-  {
-    "imports": {
-      "react": "https://esm.sh/react@19.1.0",
-      "react/jsx-runtime": "https://esm.sh/react@19.1.0/jsx-runtime",
-      "react-dom": "https://esm.sh/react-dom@19.1.0",
-      "react-dom/client": "https://esm.sh/react-dom@19.1.0/client",
-      "lucide-react": "https://esm.sh/lucide-react@0.511.0?external=react"
-    }
-  }
+  ${JSON.stringify(importMap, null, 2)}
   </script>
   <style>
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; }

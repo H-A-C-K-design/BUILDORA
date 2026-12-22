@@ -164,3 +164,43 @@ test("ZIP exporter builds valid PKZIP headers for project downloads", () => {
   assert.equal(zip.includes(Buffer.from("src/App.tsx")), true);
   assert.equal(zip.includes(Buffer.from("README.md")), true);
 });
+
+test("esbuild preview bundler resolves named App export, Next.js shims, and extra npm importmap packages", async () => {
+  const result = await bundleProjectPreview(
+    [
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `
+import React from "react";
+import Link from "next/link";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import clsx from "clsx";
+
+export function helperUtility() {
+  return "helper-not-component";
+}
+
+export function App() {
+  const router = useRouter();
+  return (
+    <main className={clsx("p-4", router ? "ready" : "")}>
+      <Link href="/about">About</Link>
+      <Image src="/logo.png" alt="Logo" width={32} height={32} />
+    </main>
+  );
+}
+        `.trim(),
+      },
+    ],
+    "NamedExportApp"
+  );
+
+  assert.equal(result.success, true, `Bundler failed: ${result.errors.join("; ")}`);
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.html.includes("NamedExportApp"), true);
+  assert.equal(result.html.includes(`"clsx": "https://esm.sh/clsx?external=react,react-dom"`), true);
+  assert.equal(/RootComponent\s*=\s*(?:[^;]*\bApp\b)/.test(result.html), true);
+  assert.equal(result.html.includes("useRouter"), true);
+});

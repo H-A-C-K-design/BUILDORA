@@ -2,20 +2,26 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
-  Plus,
+  ArrowUp,
   ArrowRight,
-  FolderKanban,
-  Activity,
-  Rocket,
-  Cpu,
-  ShieldAlert,
   Sparkles,
-  Database,
-  CheckCircle2,
+  Globe,
+  ShieldCheck,
+  Search,
+  FolderKanban,
+  Cpu,
+  Rocket,
   AlertCircle,
+  SlidersHorizontal,
+  Paperclip,
+  Loader2,
+  ExternalLink,
+  Code2,
 } from "lucide-react";
-import { Reveal } from "@/components/home/RevealPrimitives";
+import { SELECTABLE_MODEL_OPTIONS } from "@/lib/ai/models";
+import { FourPointStar } from "@/components/home/RevealPrimitives";
 
 interface OverviewData {
   user: { fullName: string; email: string; creditsRemaining: number };
@@ -71,9 +77,26 @@ interface OverviewData {
   };
 }
 
+interface LocalhostSummary {
+  projectId: string;
+  running: boolean;
+  port: number | null;
+  url: string | null;
+}
+
 export default function DashboardOverviewPage() {
+  const router = useRouter();
   const [data, setData] = useState<OverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [localhostMap, setLocalhostMap] = useState<Map<string, LocalhostSummary>>(new Map());
+
+  const [quickPrompt, setQuickPrompt] = useState("");
+  const [selectedModel, setSelectedModel] = useState("gemini-3.5-flash-lite");
+  const [selectedFramework, setSelectedFramework] = useState("Next.js (TypeScript)");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [railTab, setRailTab] = useState<"workspaces" | "activity">("workspaces");
+  const [railSearch, setRailSearch] = useState("");
 
   useEffect(() => {
     fetch("/api/dashboard/overview", { cache: "no-store" })
@@ -83,11 +106,68 @@ export default function DashboardOverviewPage() {
         setData(json);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Error loading dashboard"));
+
+    fetch("/api/localhost", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d?.projects) return;
+        const m = new Map<string, LocalhostSummary>();
+        for (const row of d.projects as LocalhostSummary[]) {
+          m.set(row.projectId, row);
+        }
+        setLocalhostMap(m);
+      })
+      .catch(() => {});
   }, []);
+
+  const handleQuickCreateAndBuild = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const prompt = quickPrompt.trim();
+    if (!prompt || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const derivedName =
+        prompt
+          .replace(/[^a-zA-Z0-9\s]/g, " ")
+          .trim()
+          .split(/\s+/)
+          .slice(0, 4)
+          .join(" ") || "Buildora App";
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: derivedName.slice(0, 60),
+          description: prompt.slice(0, 300),
+          applicationType: "SaaS Platform",
+          framework: selectedFramework,
+          preferredModel: selectedModel,
+          databasePreference: "Firebase Firestore",
+          authRequired: true,
+          creationSource: "prompt",
+          initialPrompt: prompt,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setCreateError(json.error || "Failed to initialize project.");
+        return;
+      }
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem(`buildora:autostart:${json.project.id}`, prompt);
+      }
+      router.push(`/dashboard/projects/${json.project.id}/builder`);
+    } catch {
+      setCreateError("Network error initializing project.");
+    } finally {
+      setCreating(false);
+    }
+  };
 
   if (error) {
     return (
-      <div className="p-6 border border-[#6F0D10] bg-[#6F0D10]/10 text-sm text-[#6F0D10]">
+      <div className="rounded-2xl p-6 border border-rose-200 bg-rose-50 text-sm text-rose-800">
         {error}
       </div>
     );
@@ -95,296 +175,390 @@ export default function DashboardOverviewPage() {
 
   if (!data) {
     return (
-      <div className="py-20 text-center font-mono-label text-xs uppercase tracking-[0.18em] text-[#5C5953]">
-        Loading Live Workspace Telemetry...
+      <div className="py-24 text-center text-xs font-medium text-[#6B7280] flex items-center justify-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        Loading Buildora Studio...
       </div>
     );
   }
 
-  const aiReady = data.env.geminiConfigured || data.env.openaiConfigured || data.env.anthropicConfigured;
+  const aiReady =
+    data.env.geminiConfigured || data.env.openaiConfigured || data.env.anthropicConfigured;
+  const firstName = data.user.fullName.split(" ")[0] || "Builder";
+
+  const filteredProjects = data.projects.filter(
+    (p) =>
+      p.name.toLowerCase().includes(railSearch.toLowerCase()) ||
+      p.framework.toLowerCase().includes(railSearch.toLowerCase())
+  );
 
   return (
-    <div className="space-y-7">
-      {/* WELCOME HEADER */}
-      <Reveal variant="curtain-up">
-        <div className="bg-[#0D343E] text-[#EFECE6] p-6 md:p-8 border border-[#141414] flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <p className="font-mono-label text-[10px] tracking-[0.18em] uppercase text-[#EFECE6]/70">
-              / STUDIO OVERVIEW · LIVE CLOUD FIRESTORE SESSION
-            </p>
-            <h1 className="font-display text-4xl md:text-5xl font-bold uppercase tracking-tight">
-              WELCOME BACK, {data.user.fullName}.
-            </h1>
-            <p className="text-xs text-[#EFECE6]/75 max-w-xl">
-              Build full-stack web applications with specialized AI agents, live esbuild sandbox
-              execution, PostgreSQL schema inspection, and automated vulnerability auditing.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-3 shrink-0">
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {/* MAIN STUDIO CANVAS (MATCHING REFERENCE CENTER GREETING + CARDS + PROMPT BAR) */}
+      <div className="xl:col-span-8 space-y-5">
+        {!aiReady && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-900">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">AI Provider Key Needed</p>
+                <p className="opacity-85">
+                  Configure Gemini, OpenAI, or Anthropic credentials in Integrations to run builds.
+                </p>
+              </div>
+            </div>
             <Link
-              href="/dashboard/projects/new"
-              className="inline-flex items-center gap-3 bg-[#6F0D10] hover:bg-[#891115] text-white px-5 py-3.5 font-mono-label text-xs uppercase tracking-[0.14em] transition-colors"
+              href="/dashboard/integrations"
+              className="shrink-0 rounded-full bg-[#111827] text-white px-4 py-2 text-[11px] font-medium"
             >
-              <Plus className="w-4 h-4" />
-              <span>CREATE NEW PROJECT</span>
-            </Link>
-            <Link
-              href="/dashboard/builder"
-              className="inline-flex items-center gap-2 border border-white/30 hover:bg-white hover:text-[#141414] px-5 py-3.5 font-mono-label text-xs uppercase tracking-[0.14em] transition-colors"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>OPEN AI BUILDER</span>
+              Configure Integrations
             </Link>
           </div>
-        </div>
-      </Reveal>
+        )}
 
-      {/* CONFIGURATION STATUS NOTICE IF MISSING GEMINI KEY */}
-      {!aiReady && (
-        <div className="border border-[#6F0D10] bg-[#6F0D10]/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3 text-xs">
-            <AlertCircle className="w-4 h-4 text-[#6F0D10] shrink-0 mt-0.5" />
+        {/* Hero Welcome Studio Box */}
+        <section className="rounded-3xl bg-white border border-[#E5E7EB] p-6 md:p-10 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between min-h-[540px] relative overflow-hidden">
+          {/* Subtle Warm Radial Halo Behind Center Star (Reference Inspiration) */}
+          <div
+            className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 w-56 h-36 rounded-full opacity-45 blur-2xl"
+            style={{
+              background:
+                "radial-gradient(circle, rgba(251,146,60,0.42) 0%, rgba(167,139,250,0.35) 55%, rgba(255,255,255,0) 100%)",
+            }}
+          />
+
+          <div className="relative z-10 text-center max-w-2xl mx-auto pt-4 space-y-6">
+            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-100/80 via-rose-100/70 to-indigo-100/80 border border-white shadow-sm mx-auto">
+              <FourPointStar className="w-7 h-7" color="#9A3412" />
+            </div>
+
             <div>
-              <p className="font-mono-label uppercase font-semibold text-[#6F0D10]">
-                AI Model Key Not Configured Yet
-              </p>
-              <p className="text-[#4A4843]">
-                Add <code className="font-mono bg-white px-1">GEMINI_API_KEY</code> to{" "}
-                <code className="font-mono bg-white px-1">.env.local</code> or connect your Gemini /
-                OpenAI provider under Integrations to execute AI Builder agents.
+              <h1 className="text-3xl md:text-4xl font-semibold tracking-tight text-[#111827]">
+                Welcome, {firstName}!
+              </h1>
+              <p className="text-sm text-[#6B7280] mt-2">
+                How can I help you build and run your application today?
               </p>
             </div>
-          </div>
-          <Link
-            href="/dashboard/integrations"
-            className="shrink-0 bg-[#141414] text-white px-4 py-2 font-mono-label text-[10px] uppercase tracking-[0.14em]"
-          >
-            Configure Integrations →
-          </Link>
-        </div>
-      )}
 
-      {/* KPI STRIP */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          {
-            label: "Active Projects",
-            value: data.projects.length,
-            sub: `${data.projects.reduce((a, p) => a + p.fileCount, 0)} Total Files`,
-            icon: FolderKanban,
-            href: "/dashboard/projects",
-          },
-          {
-            label: "AI Tokens Consumed",
-            value: data.usage.totalTokens.toLocaleString(),
-            sub: `${data.usage.totalRequests} Agent Runs`,
-            icon: Cpu,
-            href: "/dashboard/agents",
-          },
-          {
-            label: "Deployments",
-            value: data.deployments.length,
-            sub: `${data.deployments.filter((d) => d.status === "live").length} Live`,
-            icon: Rocket,
-            href: "/dashboard/deployments",
-          },
-          {
-            label: "Open Security Findings",
-            value: data.securitySummary.totalOpen,
-            sub: `${data.securitySummary.openCritical} Critical · ${data.securitySummary.openHigh} High`,
-            icon: ShieldAlert,
-            href: "/dashboard/security",
-          },
-        ].map((card, i) => {
-          const Icon = card.icon;
-          return (
-            <Reveal key={card.label} variant="fade-rise" delayMs={i * 75}>
-              <Link
-                href={card.href}
-                className="block bg-[#F6F4EF] border border-[#141414]/15 p-5 hover:border-[#6F0D10] transition-colors"
+            {/* 3 Reference Quick-Action Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-left pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setQuickPrompt(
+                    "Build a modern SaaS analytics dashboard with user authentication, interactive charts, and real-time filters."
+                  )
+                }
+                className="rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] hover:border-[#D1D5DB] p-4 transition-all hover:shadow-md cursor-pointer space-y-2"
               >
-                <div className="flex items-center justify-between text-[#5C5953] font-mono-label text-[10px] uppercase tracking-[0.14em] mb-3">
-                  <span>{card.label}</span>
-                  <Icon className="w-4 h-4 text-[#6F0D10]" />
+                <div className="w-8 h-8 rounded-xl bg-amber-100/80 text-amber-700 flex items-center justify-center">
+                  <Sparkles className="w-4 h-4" />
                 </div>
-                <p className="font-display text-4xl font-bold">{card.value}</p>
-                <p className="text-[11px] font-mono text-[#5C5953] mt-1">{card.sub}</p>
-              </Link>
-            </Reveal>
-          );
-        })}
-      </div>
+                <p className="text-xs font-semibold text-[#111827]">Generate web app</p>
+                <p className="text-[11px] text-[#6B7280] leading-relaxed">
+                  Create full-stack UI, APIs &amp; database schemas from prompts
+                </p>
+              </button>
 
-      {/* QUICK ACTIONS */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          { label: "New Prompt Build", href: "/dashboard/projects/new", icon: Plus },
-          { label: "Database Explorer", href: "/dashboard/database", icon: Database },
-          { label: "Run Security Audit", href: "/dashboard/security", icon: ShieldAlert },
-          { label: "Manage Integrations", href: "/dashboard/integrations", icon: CheckCircle2 },
-        ].map((qa) => {
-          const Icon = qa.icon;
-          return (
-            <Link
-              key={qa.label}
-              href={qa.href}
-              className="flex items-center justify-between bg-[#EFECE6] border border-[#141414]/20 px-4 py-3 text-xs font-mono-label uppercase tracking-[0.1em] hover:bg-[#141414] hover:text-[#EFECE6] transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <Icon className="w-3.5 h-3.5" />
-                {qa.label}
-              </span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          );
-        })}
-      </div>
-
-      {/* MAIN GRID: RECENT PROJECTS + AGENT ACTIVITY + DEPLOYMENTS */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Recent Projects */}
-        <section className="lg:col-span-7 bg-[#F6F4EF] border border-[#141414]/15">
-          <div className="px-5 py-4 border-b border-[#141414]/12 flex items-center justify-between">
-            <h2 className="font-display text-2xl font-bold uppercase">RECENT PROJECTS</h2>
-            <Link
-              href="/dashboard/projects"
-              className="font-mono-label text-[10px] uppercase tracking-[0.14em] text-[#6F0D10] hover:underline"
-            >
-              View All →
-            </Link>
-          </div>
-
-          {data.projects.length === 0 ? (
-            <div className="p-8 text-center space-y-3">
-              <p className="text-sm text-[#4A4843]">
-                No projects exist in your Cloud Firestore workspace yet.
-              </p>
               <Link
-                href="/dashboard/projects/new"
-                className="inline-flex items-center gap-2 bg-[#6F0D10] text-white px-5 py-2.5 font-mono-label text-xs uppercase tracking-[0.14em]"
+                href="/dashboard/localhost"
+                className="rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] hover:border-[#D1D5DB] p-4 transition-all hover:shadow-md space-y-2 block"
               >
-                <Plus className="w-3.5 h-3.5" />
-                Create Your First Project
+                <div className="w-8 h-8 rounded-xl bg-emerald-100/80 text-emerald-700 flex items-center justify-center">
+                  <Globe className="w-4 h-4" />
+                </div>
+                <p className="text-xs font-semibold text-[#111827]">Run on localhost</p>
+                <p className="text-[11px] text-[#6B7280] leading-relaxed">
+                  Write generated files to disk &amp; serve live on local ports
+                </p>
+              </Link>
+
+              <Link
+                href="/dashboard/security"
+                className="rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] hover:border-[#D1D5DB] p-4 transition-all hover:shadow-md space-y-2 block"
+              >
+                <div className="w-8 h-8 rounded-xl bg-indigo-100/80 text-indigo-700 flex items-center justify-center">
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+                <p className="text-xs font-semibold text-[#111827]">Security &amp; code scan</p>
+                <p className="text-[11px] text-[#6B7280] leading-relaxed">
+                  Inspect vulnerabilities, secrets &amp; audit built codebases
+                </p>
               </Link>
             </div>
-          ) : (
-            <div className="divide-y divide-[#141414]/10">
-              {data.projects.slice(0, 6).map((p) => (
-                <div
-                  key={p.id}
-                  className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-white/60 transition-colors"
-                >
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <Link
-                        href={`/dashboard/projects/${p.id}/builder`}
-                        className="font-semibold text-sm hover:text-[#6F0D10]"
-                      >
-                        {p.name}
-                      </Link>
-                      <span className="font-mono-label text-[10px] uppercase px-2 py-0.5 bg-[#0D343E] text-white">
-                        {p.framework}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#5C5953] mt-0.5">
-                      {p.application_type} · {p.fileCount} files · Deploy:{" "}
-                      {p.deployment_status.replace("_", " ")}
-                    </p>
-                  </div>
+          </div>
+
+          {/* Bottom Rounded Prompt Composer (Matching Reference Bottom Input Bar) */}
+          <form onSubmit={handleQuickCreateAndBuild} className="relative z-10 mt-8">
+            {createError && (
+              <p className="text-xs text-rose-600 mb-2 px-1">{createError}</p>
+            )}
+            <div className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] focus-within:bg-white focus-within:border-[#9CA3AF] p-3.5 shadow-xs transition-all space-y-3">
+              <textarea
+                rows={2}
+                value={quickPrompt}
+                onChange={(e) => setQuickPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleQuickCreateAndBuild();
+                  }
+                }}
+                placeholder="Initiate a build prompt or describe the website you want Buildora AI to generate and run on localhost..."
+                className="w-full bg-transparent text-xs text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-none"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <Link
-                    href={`/dashboard/projects/${p.id}/builder`}
-                    className="px-3 py-1.5 border border-[#141414]/20 font-mono-label text-[10px] uppercase tracking-[0.12em] hover:bg-[#141414] hover:text-white transition-colors"
+                    href="/dashboard/projects/new"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] px-3 py-1.5 text-[11px] font-medium text-[#374151] transition-colors"
                   >
-                    Open Builder →
+                    <Paperclip className="w-3 h-3" />
+                    <span>Import / Template</span>
                   </Link>
+
+                  <label className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] px-3 py-1.5 text-[11px] font-medium text-[#374151]">
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <select
+                      value={selectedModel}
+                      onChange={(e) => setSelectedModel(e.target.value)}
+                      className="bg-transparent focus:outline-none cursor-pointer"
+                      aria-label="Select AI Model"
+                    >
+                      {SELECTABLE_MODEL_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <select
+                    value={selectedFramework}
+                    onChange={(e) => setSelectedFramework(e.target.value)}
+                    aria-label="Select Framework"
+                    className="rounded-full bg-[#F3F4F6] px-3 py-1.5 text-[11px] font-medium text-[#374151] focus:outline-none cursor-pointer"
+                  >
+                    <option>Next.js (TypeScript)</option>
+                    <option>React + TypeScript</option>
+                    <option>HTML / CSS / JS</option>
+                  </select>
                 </div>
-              ))}
+
+                <button
+                  type="submit"
+                  disabled={!quickPrompt.trim() || creating}
+                  className="w-9 h-9 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-35 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  title="Create project, generate with AI & run on localhost"
+                >
+                  {creating ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ArrowUp className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
             </div>
-          )}
+          </form>
         </section>
 
-        {/* Agent Activity & Deployment Status */}
-        <div className="lg:col-span-5 space-y-6">
-          <section className="bg-[#F6F4EF] border border-[#141414]/15">
-            <div className="px-5 py-4 border-b border-[#141414]/12 flex items-center justify-between">
-              <h2 className="font-display text-2xl font-bold uppercase flex items-center gap-2">
-                <Activity className="w-5 h-5 text-[#6F0D10]" />
-                PROJECT ACTIVITY
-              </h2>
+        {/* Compact Live KPI Row */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {[
+            {
+              label: "Projects",
+              value: data.projects.length,
+              sub: `${data.projects.reduce((a, p) => a + p.fileCount, 0)} files`,
+              icon: FolderKanban,
+              href: "/dashboard/projects",
+            },
+            {
+              label: "AI Tokens",
+              value: data.usage.totalTokens.toLocaleString(),
+              sub: `${data.usage.totalRequests} agent runs`,
+              icon: Cpu,
+              href: "/dashboard/agents",
+            },
+            {
+              label: "Deployments",
+              value: data.deployments.length,
+              sub: `${data.deployments.filter((d) => d.status === "live").length} live`,
+              icon: Rocket,
+              href: "/dashboard/deployments",
+            },
+            {
+              label: "Security Alerts",
+              value: data.securitySummary.totalOpen,
+              sub: `${data.securitySummary.openCritical} crit · ${data.securitySummary.openHigh} high`,
+              icon: ShieldCheck,
+              href: "/dashboard/security",
+            },
+          ].map((stat) => {
+            const Icon = stat.icon;
+            return (
               <Link
-                href="/dashboard/agents"
-                className="font-mono-label text-[10px] uppercase text-[#6F0D10]"
+                key={stat.label}
+                href={stat.href}
+                className="rounded-2xl bg-white border border-[#E5E7EB] p-4 hover:shadow-sm transition-all"
               >
-                Agents →
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#6B7280]">
+                  <span>{stat.label}</span>
+                  <Icon className="w-4 h-4 text-[#111827]" />
+                </div>
+                <p className="text-2xl font-semibold text-[#111827] mt-1">{stat.value}</p>
+                <p className="text-[11px] text-[#9CA3AF] mt-0.5">{stat.sub}</p>
               </Link>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* RIGHT PANEL — WORKSPACE & AGENT HISTORY (MATCHING REFERENCE RIGHT RAIL) */}
+      <aside className="xl:col-span-4 rounded-3xl bg-white border border-[#E5E7EB] p-5 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between min-h-[660px] space-y-4">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-[#111827]">Workspace history</h2>
+            <div className="inline-flex rounded-full bg-[#F3F4F6] p-0.5 text-[11px] font-medium">
+              <button
+                type="button"
+                onClick={() => setRailTab("workspaces")}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors ${
+                  railTab === "workspaces"
+                    ? "bg-white text-[#111827] shadow-2xs"
+                    : "text-[#6B7280]"
+                }`}
+              >
+                Projects
+              </button>
+              <button
+                type="button"
+                onClick={() => setRailTab("activity")}
+                className={`px-2.5 py-1 rounded-full cursor-pointer transition-colors ${
+                  railTab === "activity"
+                    ? "bg-white text-[#111827] shadow-2xs"
+                    : "text-[#6B7280]"
+                }`}
+              >
+                Agents
+              </button>
             </div>
-            {data.activities.length === 0 ? (
-              <p className="p-5 text-xs text-[#5C5953]">
-                No agent tasks recorded yet. Run a prompt in the AI Builder to stream real agent
-                executions here.
-              </p>
-            ) : (
-              <div className="divide-y divide-[#141414]/10 max-h-64 overflow-y-auto">
-                {data.activities.map((a) => (
-                  <div key={a.id} className="p-3.5 text-xs space-y-1">
-                    <div className="flex items-center justify-between font-mono-label text-[10px] uppercase">
-                      <span className="font-semibold text-[#0D343E]">
+          </div>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-3.5 top-2.5 text-[#9CA3AF]" />
+            <input
+              type="text"
+              value={railSearch}
+              onChange={(e) => setRailSearch(e.target.value)}
+              placeholder="Search..."
+              className="w-full rounded-full bg-[#F9FAFB] border border-[#E5E7EB] pl-9 pr-3 py-1.5 text-xs focus:outline-none focus:border-[#9CA3AF]"
+            />
+          </div>
+
+          {railTab === "workspaces" ? (
+            <div className="space-y-2.5 max-h-[470px] overflow-y-auto pr-1">
+              {filteredProjects.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#E5E7EB] p-6 text-center space-y-2">
+                  <Code2 className="w-6 h-6 text-[#9CA3AF] mx-auto" />
+                  <p className="text-xs text-[#6B7280]">
+                    No projects yet. Type a prompt on the left to build and run on localhost.
+                  </p>
+                </div>
+              ) : (
+                filteredProjects.slice(0, 8).map((p) => {
+                  const lh = localhostMap.get(p.id);
+                  return (
+                    <div
+                      key={p.id}
+                      className="rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] p-3.5 space-y-2 transition-all"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <Link
+                          href={`/dashboard/projects/${p.id}/builder`}
+                          className="text-xs font-semibold text-[#111827] hover:underline truncate"
+                        >
+                          {p.name}
+                        </Link>
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#F3F4F6] text-[#4B5563] shrink-0">
+                          {p.fileCount} files
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#6B7280] line-clamp-2">
+                        {p.description || `${p.application_type} · ${p.framework}`}
+                      </p>
+                      <div className="flex items-center justify-between pt-1">
+                        {lh?.running && lh.url ? (
+                          <a
+                            href={lh.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-medium text-emerald-700"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            localhost:{lh.port}
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        ) : (
+                          <span className="text-[10px] text-[#9CA3AF]">{p.framework}</span>
+                        )}
+                        <Link
+                          href={`/dashboard/projects/${p.id}/builder`}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#111827] hover:underline"
+                        >
+                          Open
+                          <ArrowRight className="w-3 h-3" />
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2.5 max-h-[470px] overflow-y-auto pr-1">
+              {data.activities.length === 0 ? (
+                <p className="text-xs text-[#6B7280] py-6 text-center">
+                  No agent tasks executed yet.
+                </p>
+              ) : (
+                data.activities.map((a) => (
+                  <div
+                    key={a.id}
+                    className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] p-3 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[#111827]">
                         {a.agent_name} · {a.project_name}
                       </span>
                       <span
-                        className={
+                        className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
                           a.status === "completed"
-                            ? "text-emerald-700"
+                            ? "bg-emerald-50 text-emerald-700"
                             : a.status === "failed"
-                            ? "text-[#6F0D10]"
-                            : "text-amber-700"
-                        }
+                            ? "bg-rose-50 text-rose-700"
+                            : "bg-amber-50 text-amber-700"
+                        }`}
                       >
                         {a.status}
                       </span>
                     </div>
-                    <p className="text-[#4A4843]">{a.summary}</p>
+                    <p className="text-[11px] text-[#6B7280]">{a.summary}</p>
                   </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="bg-[#F6F4EF] border border-[#141414]/15">
-            <div className="px-5 py-4 border-b border-[#141414]/12 flex items-center justify-between">
-              <h2 className="font-display text-2xl font-bold uppercase">DEPLOYMENT STATUS</h2>
-              <Link
-                href="/dashboard/deployments"
-                className="font-mono-label text-[10px] uppercase text-[#6F0D10]"
-              >
-                Manage →
-              </Link>
+                ))
+              )}
             </div>
-            {data.deployments.length === 0 ? (
-              <p className="p-5 text-xs text-[#5C5953]">
-                No deployments staged or published yet.
-              </p>
-            ) : (
-              <div className="divide-y divide-[#141414]/10">
-                {data.deployments.slice(0, 5).map((d) => (
-                  <div key={d.id} className="p-3.5 flex items-center justify-between text-xs">
-                    <div>
-                      <p className="font-semibold">{d.project_name}</p>
-                      <p className="font-mono text-[10px] text-[#5C5953] uppercase">
-                        {d.provider} · {d.environment}
-                      </p>
-                    </div>
-                    <span className="font-mono-label text-[10px] uppercase px-2 py-0.5 border border-[#141414]/20">
-                      {d.status.replace("_", " ")}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+          )}
         </div>
-      </div>
+
+        <Link
+          href="/dashboard/projects/new"
+          className="w-full rounded-full bg-[#111827] hover:bg-[#1F2937] text-white py-3 px-4 text-xs font-medium text-center transition-colors block"
+        >
+          Create new project
+        </Link>
+      </aside>
     </div>
   );
 }

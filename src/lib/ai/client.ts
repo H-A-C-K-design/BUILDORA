@@ -131,6 +131,13 @@ function isGeminiCapacityError(err: unknown): boolean {
   );
 }
 
+function isRetryableInteractionError(err: unknown): boolean {
+  const status = (err as { status?: number })?.status;
+  if (status === 400 || status === 404) return true;
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /previous_interaction_id|interaction.*not found|invalid.*interaction/i.test(msg);
+}
+
 export async function runTextModel(opts: {
   userId: string;
   requestedModel?: string | null;
@@ -308,7 +315,7 @@ export async function runTextModel(opts: {
     if (
       !opts.signal?.aborted &&
       activeModel !== GEMINI_FALLBACK_MODEL &&
-      isGeminiCapacityError(err)
+      (isGeminiCapacityError(err) || (Boolean(opts.previousInteractionId) && isRetryableInteractionError(err)))
     ) {
       activeModel = GEMINI_FALLBACK_MODEL;
       const fallbackPayload = buildGeminiInteractionPayload({
@@ -316,12 +323,28 @@ export async function runTextModel(opts: {
         systemInstruction: opts.systemInstruction,
         prompt: opts.prompt,
         attachments: opts.attachments,
-        // Drop previousInteractionId when switching models to keep continuation valid.
+        // Drop previousInteractionId when switching models or recovering stale interactions.
         previousInteractionId: null,
         jsonSchema: opts.jsonSchema,
       });
       interaction = await ai.interactions.create(
         fallbackPayload as Parameters<typeof ai.interactions.create>[0]
+      );
+    } else if (
+      !opts.signal?.aborted &&
+      opts.previousInteractionId &&
+      isRetryableInteractionError(err)
+    ) {
+      const retryPayload = buildGeminiInteractionPayload({
+        model: activeModel,
+        systemInstruction: opts.systemInstruction,
+        prompt: opts.prompt,
+        attachments: opts.attachments,
+        previousInteractionId: null,
+        jsonSchema: opts.jsonSchema,
+      });
+      interaction = await ai.interactions.create(
+        retryPayload as Parameters<typeof ai.interactions.create>[0]
       );
     } else {
       throw err;
@@ -407,8 +430,17 @@ export async function* streamTextModel(opts: {
     };
   };
 
-  const candidates =
-    activeModel === GEMINI_FALLBACK_MODEL ? [activeModel] : [activeModel, GEMINI_FALLBACK_MODEL];
+  const candidates: Array<{ model: string; usePrev: boolean }> =
+    activeModel === GEMINI_FALLBACK_MODEL
+      ? [
+          { model: activeModel, usePrev: Boolean(opts.previousInteractionId) },
+          ...(opts.previousInteractionId ? [{ model: activeModel, usePrev: false }] : []),
+        ]
+      : [
+          { model: activeModel, usePrev: Boolean(opts.previousInteractionId) },
+          ...(opts.previousInteractionId ? [{ model: activeModel, usePrev: false }] : []),
+          { model: GEMINI_FALLBACK_MODEL, usePrev: false },
+        ];
 
   let fullText = "";
   let interactionId: string | null = null;
@@ -417,23 +449,22 @@ export async function* streamTextModel(opts: {
   let totalTokens = 0;
 
   for (let i = 0; i < candidates.length; i++) {
-    const candidateModel = candidates[i];
+    const candidate = candidates[i];
     const hasFallback = i + 1 < candidates.length;
     try {
       const payload = buildGeminiInteractionPayload({
-        model: candidateModel,
+        model: candidate.model,
         systemInstruction: opts.systemInstruction,
         prompt: opts.prompt,
         attachments: opts.attachments,
-        // Drop previousInteractionId when switching models so continuation stays valid.
-        previousInteractionId: i === 0 ? opts.previousInteractionId : null,
+        previousInteractionId: candidate.usePrev ? opts.previousInteractionId : null,
         stream: true,
       });
       const stream = (await ai.interactions.create(
         payload as Parameters<typeof ai.interactions.create>[0]
       )) as AsyncIterable<StreamEvent>;
 
-      activeModel = candidateModel;
+      activeModel = candidate.model;
       for await (const event of stream) {
         if (opts.signal?.aborted) {
           throw new Error("ABORTED_BY_USER");
@@ -453,7 +484,13 @@ export async function* streamTextModel(opts: {
       }
       break;
     } catch (err) {
-      if (hasFallback && !opts.signal?.aborted && !fullText && isGeminiCapacityError(err)) {
+      const canRetry =
+        hasFallback &&
+        !opts.signal?.aborted &&
+        !fullText &&
+        (isGeminiCapacityError(err) ||
+          (candidate.usePrev && isRetryableInteractionError(err)));
+      if (canRetry) {
         continue;
       }
       throw err;
