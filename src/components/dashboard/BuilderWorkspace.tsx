@@ -391,6 +391,7 @@ export default function BuilderWorkspace({
 
       const controller = new AbortController();
       abortRef.current = controller;
+      let receivedTerminalEvent = false;
 
       const processFrame = async (frame: string) => {
         const eventMatch = frame.match(/^event:\s*(.+)$/m);
@@ -414,10 +415,16 @@ export default function BuilderWorkspace({
         } else if (eventName === "token") {
           setStreamedText((prev) => prev + String(payload.text ?? ""));
         } else if (eventName === "file.updated") {
-          void loadFiles(String(payload.path ?? ""));
+          const updatedPath = String(payload.path ?? "");
+          await loadFiles(updatedPath);
+          if (/\.(tsx|jsx|ts|js|html)$/i.test(updatedPath)) {
+            void loadDiagnostics();
+          }
         } else if (eventName === "error") {
+          receivedTerminalEvent = true;
           setStreamError(String(payload.message ?? "AI streaming error"));
         } else if (eventName === "done") {
+          receivedTerminalEvent = true;
           const text = String(payload.assistantText ?? "");
           setMessages((prev) => [
             ...prev,
@@ -471,6 +478,14 @@ export default function BuilderWorkspace({
         }
         if (buffer.trim()) {
           await processFrame(buffer.trim());
+        }
+
+        if (!receivedTerminalEvent) {
+          await loadFiles();
+          await loadDiagnostics();
+          setStreamError(
+            "Generation stream ended before completion (likely serverless timeout or connection drop). Any completed files were saved — click Generate Website Now to finish."
+          );
         }
       } catch (err) {
         if ((err as Error)?.name === "AbortError") {
@@ -530,6 +545,25 @@ export default function BuilderWorkspace({
 
   const viewportWidth =
     viewport === "mobile" ? "390px" : viewport === "tablet" ? "768px" : "100%";
+
+  const hasPreviewEntry = files.some((f) => {
+    const clean = f.path.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+    return (
+      /(^|\/)(index\.html)$/i.test(clean) ||
+      (/\.(tsx|jsx|ts|js)$/.test(clean) &&
+        !clean.startsWith("api/") &&
+        !clean.startsWith("src/app/api/"))
+    );
+  });
+
+  const visibleCompileErrors = hasPreviewEntry
+    ? compileErrors
+    : compileErrors.filter((err) => err.file !== "workspace");
+
+  const resumePrompt =
+    promptInput.trim() ||
+    [...messages].reverse().find((m) => m.role === "user")?.content?.trim() ||
+    `Generate a complete, responsive interactive frontend application for "${projectName}" with entry file src/App.tsx.`;
 
   return (
     <div className="space-y-4">
@@ -956,7 +990,7 @@ export default function BuilderWorkspace({
                   ) : (
                     <button
                       type="button"
-                      disabled={localhostBusy || files.length === 0}
+                      disabled={localhostBusy || !hasPreviewEntry}
                       onClick={() => void runLocalhostAction("start")}
                       className="inline-flex items-center gap-1 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-40 text-white px-3 py-1 text-[10px] font-medium cursor-pointer"
                     >
@@ -968,10 +1002,10 @@ export default function BuilderWorkspace({
               )}
             </div>
 
-            {(compileErrors.length > 0 || runtimeError) && (
+            {(visibleCompileErrors.length > 0 || runtimeError) && (
               <div className="bg-rose-600 text-white px-3 py-2 text-[11px] font-mono space-y-1 max-h-28 overflow-y-auto">
                 {runtimeError && <p>Runtime Error: {runtimeError}</p>}
-                {compileErrors.map((err, idx) => (
+                {visibleCompileErrors.map((err, idx) => (
                   <p key={idx}>
                     {err.file}:{err.line} — {err.text}
                   </p>
@@ -980,15 +1014,61 @@ export default function BuilderWorkspace({
             )}
 
             <div className="flex-1 bg-[#F3F4F6] flex items-center justify-center overflow-auto p-2.5">
-              <iframe
-                ref={previewIframeRef}
-                key={previewNonce}
-                src={`/api/projects/${projectId}/preview?ts=${previewNonce}`}
-                title="Live Application Preview"
-                sandbox="allow-scripts allow-forms allow-modals"
-                style={{ width: viewportWidth, height: "100%" }}
-                className="bg-white rounded-2xl border border-[#E5E7EB] shadow-sm transition-all duration-300"
-              />
+              {!hasPreviewEntry ? (
+                <div className="w-full h-full bg-white rounded-2xl border border-[#E5E7EB] shadow-sm flex items-center justify-center p-6 text-center">
+                  {streaming ? (
+                    <div className="max-w-xs space-y-3">
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-100 via-rose-100 to-indigo-100 mx-auto flex items-center justify-center">
+                        <FourPointStar className="w-6 h-6 animate-pulse" color="#9A3412" />
+                      </div>
+                      <h3 className="text-sm font-semibold text-[#111827]">
+                        Building your application...
+                      </h3>
+                      <p className="text-xs text-[#6B7280] leading-relaxed">
+                        {agentStates[agentStates.length - 1]?.summary ||
+                          "Planner and Frontend agents are compiling your UI and live localhost bundle."}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="max-w-sm space-y-3.5">
+                      <div className="w-12 h-12 rounded-2xl bg-[#F3F4F6] mx-auto flex items-center justify-center">
+                        <FourPointStar className="w-5 h-5" color="#6F0D10" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-semibold text-[#111827]">
+                          {files.length > 0
+                            ? "Frontend Entry Not Generated Yet"
+                            : "No Application Preview Yet"}
+                        </h3>
+                        <p className="text-xs text-[#6B7280] mt-1 leading-relaxed">
+                          {files.length > 0
+                            ? `${files.length} supporting file(s) saved (${files.map((f) => f.path).join(", ")}), but src/App.tsx has not finished building.`
+                            : "Click below to run the AI Architect and generate the runnable frontend application and localhost server."}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!conversationId || streaming}
+                        onClick={() => void sendPrompt(resumePrompt)}
+                        className="inline-flex items-center gap-2 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-40 text-white px-4 py-2 text-xs font-medium cursor-pointer transition-colors"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Generate Website Now
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <iframe
+                  ref={previewIframeRef}
+                  key={previewNonce}
+                  src={`/api/projects/${projectId}/preview?ts=${previewNonce}`}
+                  title="Live Application Preview"
+                  sandbox="allow-scripts allow-forms allow-modals"
+                  style={{ width: viewportWidth, height: "100%" }}
+                  className="bg-white rounded-2xl border border-[#E5E7EB] shadow-sm transition-all duration-300"
+                />
+              )}
             </div>
           </section>
         )}

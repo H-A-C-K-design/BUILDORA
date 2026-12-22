@@ -51,9 +51,15 @@ function pickEntryFile(fileMap: Map<string, ProjectFileInput>): string | null {
     "src/App.tsx",
     "src/app/page.tsx",
     "app/page.tsx",
+    "src/pages/index.tsx",
+    "pages/index.tsx",
     "index.tsx",
     "App.tsx",
     "src/App.jsx",
+    "src/app/page.jsx",
+    "app/page.jsx",
+    "src/pages/index.jsx",
+    "pages/index.jsx",
     "App.jsx",
     "src/main.js",
     "src/index.js",
@@ -156,7 +162,7 @@ export async function bundleProjectPreview(
       fileCount: fileMap.size,
       errors: [{ file: "workspace", line: 0, text: "No entry TSX/JSX/JS/HTML file found to mount preview." }],
       warnings: [],
-      html: `<!DOCTYPE html><html><body style="font-family:sans-serif;padding:32px;"><h3>Missing Entry File</h3><p>Create <code>src/App.tsx</code> or <code>index.html</code> to run preview.</p></body></html>`,
+      html: `<!DOCTYPE html><html><body style="font-family:system-ui,-apple-system,sans-serif;background:#fafafa;color:#111827;padding:40px;"><div style="max-width:460px;margin:24px auto;background:#fff;border:1px solid #e5e7eb;border-radius:20px;padding:28px;"><h3 style="margin:0 0 8px;font-size:17px;">Frontend Entry Pending</h3><p style="margin:0;color:#6b7280;font-size:13px;line-height:1.5;">Create or generate <code>src/App.tsx</code> or <code>index.html</code> from the AI Architect panel to run the interactive preview.</p></div></body></html>`,
     };
   }
 

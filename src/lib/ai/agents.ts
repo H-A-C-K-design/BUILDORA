@@ -185,7 +185,7 @@ export async function* orchestrateBuildWorkflow(opts: {
         userId: opts.userId,
         requestedModel: activeModel,
         systemInstruction:
-          "You are the Buildora Planner Agent. Analyze the user's request and existing files. Return strict JSON describing the architecture plan, pages, APIs, collections/tables needed, and exact file paths to create or modify. If existing files exist, prefer targeted incremental modifications over regenerating everything.",
+          "You are the Buildora Planner Agent. Analyze the user's request and existing files. Return strict, concise JSON (keep summary under 35 words). Keep filesToWrite focused on 1 to 3 core files starting with 'src/App.tsx' so builds complete rapidly. Populate databaseTables ONLY if persistence, user accounts, database tables, or CRUD data models are required. If existing files exist, prefer targeted incremental modifications over regenerating everything.",
         prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference}, Auth required: ${project.auth_required})
 User Request: ${opts.prompt}
 
@@ -494,14 +494,15 @@ ${
     const systemPrompt = `You are the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
 Your output MUST follow this exact structured format so our server writes real files to Cloud Firestore and compiles them in esbuild for live browser preview:
 
-1. Start with a concise human-readable explanation of what you are building or modifying (2-5 sentences).
-2. Then output each created or modified file using explicit XML-like file tags:
+1. Start with a concise human-readable explanation of what you are building or modifying (1-3 short sentences).
+2. Output each created or modified file using explicit XML-like file tags:
 <buildora_file path="src/App.tsx" action="upsert">
 // complete valid TypeScript/React/CSS/API/SQL code here
 </buildora_file>
 
-CRITICAL ENGINEERING RULES:
-- For React/UI applications, ALWAYS ensure "src/App.tsx" exists and exports a default React component (using React hooks and lucide-react icons or Tailwind CSS utility classes) so the live sandboxed esbuild preview renders the complete interactive application cleanly.
+CRITICAL ENGINEERING & SPEED RULES:
+- For React/UI applications, ALWAYS output <buildora_file path="src/App.tsx" action="upsert"> FIRST before any other files, and ensure "src/App.tsx" exports a default React component (using React hooks, lucide-react icons, and Tailwind CSS utility classes) so the live sandboxed esbuild preview renders immediately.
+- Keep generation fast and focused: build the complete, visually polished, interactive experience across 1 to 3 clean files (putting primary interactive UI in "src/App.tsx" and only adding separate component files when genuinely helpful; do NOT generate package.json, tsconfig.json, or boilerplate config files unless requested).
 - You may split components into "src/components/..." and import them with relative paths (e.g. "./components/Navbar") or "@/components/..." and create backend API handlers under "src/app/api/.../route.ts" when backend logic is requested.
 - Only use packages available in standard browser React + lucide-react + Tailwind CSS inside frontend UI components so the live preview executes cleanly without broken imports.
 - If existing files exist (${isFollowUp ? "FOLLOW-UP MODIFICATION MODE" : "INITIAL GENERATION MODE"}), ONLY emit <buildora_file> blocks for files you are adding or modifying — preserve all untouched files!
@@ -526,6 +527,50 @@ Current Project Files in Firestore:
 ${existingFilesContext}`;
 
     let fullAssistantResponse = "";
+    const changedFiles: GeneratedFileChange[] = [];
+    const savedPathsThisTurn = new Set<string>();
+    let liveScanCursor = 0;
+
+    const persistParsedEntry = async (entry: {
+      path: string;
+      action: "upsert" | "delete";
+      content: string;
+    }): Promise<GeneratedFileChange | null> => {
+      let filePath: string;
+      try {
+        filePath = sanitizeRelativeProjectPath(entry.path);
+      } catch {
+        return null;
+      }
+      if (savedPathsThisTurn.has(filePath)) {
+        return null;
+      }
+      const action = entry.action;
+      const content = entry.content;
+
+      if (action === "delete") {
+        await deleteProjectFile(opts.projectId, filePath);
+      } else {
+        await upsertProjectFile({
+          projectId: opts.projectId,
+          userId: opts.userId,
+          path: filePath,
+          language: detectLanguageFromPath(filePath),
+          content,
+        });
+      }
+
+      savedPathsThisTurn.add(filePath);
+      const change: GeneratedFileChange = {
+        path: filePath,
+        language: detectLanguageFromPath(filePath),
+        content,
+        action,
+      };
+      changedFiles.push(change);
+      return change;
+    };
+
     try {
       for await (const chunk of streamTextModel({
         userId: opts.userId,
@@ -538,6 +583,41 @@ ${existingFilesContext}`;
       })) {
         if (chunk.type === "delta") {
           yield { type: "token", data: { text: chunk.text } };
+          fullAssistantResponse += chunk.text;
+
+          // Incrementally flush completed </buildora_file> blocks to Firestore while streaming
+          // so entry files like src/App.tsx survive timeouts and appear live in preview.
+          const slice = fullAssistantResponse.slice(liveScanCursor);
+          const closedTagRe = /<buildora_file\b([^>]*)>([\s\S]*?)<\/buildora_file>/gi;
+          let closedMatch: RegExpExecArray | null;
+          let lastConsumedEnd = 0;
+          while ((closedMatch = closedTagRe.exec(slice)) !== null) {
+            lastConsumedEnd = closedMatch.index + closedMatch[0].length;
+            const attrs = closedMatch[1] ?? "";
+            const pathAttr = attrs.match(/\bpath\s*=\s*["']([^"']+)["']/i)?.[1];
+            if (!pathAttr) continue;
+            const actionAttr = attrs.match(/\baction\s*=\s*["']([^"']+)["']/i)?.[1];
+            const action = (actionAttr?.toLowerCase() === "delete" ? "delete" : "upsert") as
+              | "upsert"
+              | "delete";
+            let content = (closedMatch[2] ?? "").replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+            const fenceMatch = content.match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
+            if (fenceMatch) content = fenceMatch[1];
+            const saved = await persistParsedEntry({ path: pathAttr, action, content });
+            if (saved) {
+              yield {
+                type: "file.updated",
+                data: {
+                  path: saved.path,
+                  language: saved.language,
+                  action: saved.action,
+                },
+              };
+            }
+          }
+          if (lastConsumedEnd > 0) {
+            liveScanCursor += lastConsumedEnd;
+          }
         } else if (chunk.type === "completed") {
           fullAssistantResponse = chunk.fullText;
           nextInteractionId = chunk.interactionId;
@@ -591,41 +671,15 @@ ${existingFilesContext}`;
         }
       }
 
-      const changedFiles: GeneratedFileChange[] = [];
       for (const entry of parsedEntries) {
-        let filePath: string;
-        try {
-          filePath = sanitizeRelativeProjectPath(entry.path);
-        } catch {
-          continue;
-        }
-        const action = entry.action;
-        const content = entry.content;
-
-        if (action === "delete") {
-          await deleteProjectFile(opts.projectId, filePath);
-        } else {
-          await upsertProjectFile({
-            projectId: opts.projectId,
-            userId: opts.userId,
-            path: filePath,
-            language: detectLanguageFromPath(filePath),
-            content,
-          });
-        }
-
-        changedFiles.push({
-          path: filePath,
-          language: detectLanguageFromPath(filePath),
-          content,
-          action,
-        });
+        const saved = await persistParsedEntry(entry);
+        if (!saved) continue;
         yield {
           type: "file.updated",
           data: {
-            path: filePath,
-            language: detectLanguageFromPath(filePath),
-            action,
+            path: saved.path,
+            language: saved.language,
+            action: saved.action,
           },
         };
       }
@@ -707,6 +761,7 @@ ${existingFilesContext}`;
       const cleanSummaryText =
         fullAssistantResponse
           .replace(/<buildora_file[\s\S]*?<\/buildora_file>/gi, "")
+          .replace(/<buildora_file[\s\S]*$/gi, "")
           .trim() ||
         `Updated ${changedFiles.length} file(s): ${changedFiles.map((f) => f.path).join(", ")}`;
 
@@ -754,6 +809,15 @@ ${existingFilesContext}`;
           existingTaskId: frontendTaskId,
         });
       }
+      await db
+        .collection("projects")
+        .doc(opts.projectId)
+        .update({
+          status: existingFiles.length + changedFiles.length > 0 ? "ready" : "draft",
+          last_activity_at: nowIso(),
+          updated_at: nowIso(),
+        })
+        .catch(() => {});
       throw err;
     }
   }
