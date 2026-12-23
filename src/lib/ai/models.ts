@@ -12,9 +12,14 @@ export const ALLOWED_OPENAI_MODELS = [
 ] as const;
 
 export const ALLOWED_ANTHROPIC_MODELS = [
+  "claude-sonnet-5-6",
+  "claude-opus-5-6",
+  "claude-fable-5-2",
+  "claude-haiku-5-5",
   "claude-sonnet-5-5",
   "claude-opus-5-5",
-  "claude-haiku-5-5",
+  "claude-opus-4-8",
+  "claude-opus-4-7",
   "claude-sonnet-4-6",
   "claude-opus-4-6",
   "claude-haiku-4-5-20251001",
@@ -51,14 +56,24 @@ export const SELECTABLE_MODEL_OPTIONS: ReadonlyArray<{
   { id: "gpt-4.1", label: "gpt-4.1", detailedLabel: "gpt-4.1 (OpenAI)" },
   { id: "gpt-4o", label: "gpt-4o", detailedLabel: "gpt-4o (OpenAI)" },
   {
+    id: "claude-sonnet-5-6",
+    label: "claude-sonnet-5-6",
+    detailedLabel: "claude-sonnet-5-6 (Anthropic Latest)",
+  },
+  {
+    id: "claude-opus-5-6",
+    label: "claude-opus-5-6",
+    detailedLabel: "claude-opus-5-6 (Anthropic Latest)",
+  },
+  {
+    id: "claude-haiku-5-5",
+    label: "claude-haiku-5-5",
+    detailedLabel: "claude-haiku-5-5 (Anthropic Fast)",
+  },
+  {
     id: "claude-sonnet-5-5",
     label: "claude-sonnet-5-5",
     detailedLabel: "claude-sonnet-5-5 (Anthropic)",
-  },
-  {
-    id: "claude-opus-5-5",
-    label: "claude-opus-5-5",
-    detailedLabel: "claude-opus-5-5 (Anthropic)",
   },
   {
     id: "claude-sonnet-4-6",
@@ -85,7 +100,7 @@ export function normalizeModelId(requested?: string | null): {
       provider: "anthropic",
       model: (ALLOWED_ANTHROPIC_MODELS as readonly string[]).includes(raw)
         ? raw
-        : "claude-sonnet-4-6",
+        : "claude-sonnet-5-6",
     };
   }
   if ((ALLOWED_GEMINI_MODELS as readonly string[]).includes(raw)) {
@@ -100,8 +115,9 @@ export const AUTO_FAILOVER_MODELS = [
   "gemini-4-hydrogen",
   "gpt-4.1",
   "gpt-4o",
+  "claude-sonnet-5-6",
   "claude-sonnet-4-6",
-  "claude-haiku-4-5-20251001",
+  "claude-haiku-5-5",
 ] as const;
 
 /**

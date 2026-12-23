@@ -133,14 +133,44 @@ export async function POST(req: Request) {
         return jsonError(`OpenAI credential check failed (HTTP ${res.status}).`, 400);
       }
     } else if (body.provider === "anthropic") {
-      const res = await fetch("https://api.anthropic.com/v1/models", {
+      const modelsRes = await fetch("https://api.anthropic.com/v1/models", {
         headers: {
           "x-api-key": body.apiKey,
           "anthropic-version": "2023-06-01",
         },
       });
-      if (!res.ok) {
-        return jsonError(`Anthropic credential check failed (HTTP ${res.status}).`, 400);
+      if (!modelsRes.ok) {
+        return jsonError(`Anthropic credential check failed (HTTP ${modelsRes.status}).`, 400);
+      }
+      const modelsData = (await modelsRes.json().catch(() => ({}))) as {
+        data?: Array<{ id?: string }>;
+      };
+      const probeModel =
+        modelsData.data?.[0]?.id || "claude-sonnet-5-6";
+
+      // Verify actual Messages inference (credit balance & billing eligibility)
+      const msgRes = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": body.apiKey,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model: probeModel,
+          max_tokens: 1,
+          messages: [{ role: "user", content: "OK" }],
+        }),
+      });
+      if (!msgRes.ok) {
+        const msgErr = (await msgRes.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        return jsonError(
+          msgErr.error?.message ||
+            `Anthropic inference check failed (HTTP ${msgRes.status}). Check Plans & Billing credits.`,
+          400
+        );
       }
     } else if (body.provider === "github") {
       const res = await fetch("https://api.github.com/user", {

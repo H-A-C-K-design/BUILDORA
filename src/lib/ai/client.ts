@@ -31,6 +31,23 @@ export async function resolveUserProviderKey(
   userId: string,
   provider: "gemini" | "openai" | "anthropic" | "github" | "vercel" | "supabase"
 ): Promise<string | null> {
+  // Always prioritize the user's own connected key in Dashboard -> Integrations
+  // so adding a funded API key overrides platform fallback environment keys.
+  if (userId) {
+    try {
+      const db = getAdminDb();
+      const doc = await db.collection("integrations").doc(integrationDocId(userId, provider)).get();
+      if (doc.exists) {
+        const data = doc.data() as { status?: string; encrypted_credentials?: string | null };
+        if (data.status === "connected" && data.encrypted_credentials) {
+          return decryptSecret(data.encrypted_credentials);
+        }
+      }
+    } catch {
+      // Fall through cleanly to environment variable fallback
+    }
+  }
+
   if (provider === "gemini") {
     const envKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
     if (envKey) return envKey;
@@ -49,16 +66,7 @@ export async function resolveUserProviderKey(
     if (envKey) return envKey;
   }
 
-  try {
-    const db = getAdminDb();
-    const doc = await db.collection("integrations").doc(integrationDocId(userId, provider)).get();
-    if (!doc.exists) return null;
-    const data = doc.data() as { status?: string; encrypted_credentials?: string | null };
-    if (data.status !== "connected" || !data.encrypted_credentials) return null;
-    return decryptSecret(data.encrypted_credentials);
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export interface MultimodalAttachment {
@@ -197,11 +205,13 @@ async function invokeAnthropicOnce(opts: {
         text: `\n--- Attached file: ${att.name} ---\n${att.textContent}\n`,
       });
     } else if (att.base64Data && att.mimeType.startsWith("image/")) {
+      const normalizedMime =
+        att.mimeType.toLowerCase() === "image/jpg" ? "image/jpeg" : att.mimeType;
       contentBlocks.push({
         type: "image",
         source: {
           type: "base64",
-          media_type: att.mimeType,
+          media_type: normalizedMime,
           data: att.base64Data,
         },
       });
@@ -217,8 +227,12 @@ async function invokeAnthropicOnce(opts: {
     },
     body: JSON.stringify({
       model: opts.model,
-      max_tokens: 8192,
-      system: opts.systemInstruction + (opts.jsonSchema ? "\nReturn ONLY strict valid JSON." : ""),
+      max_tokens: 16384,
+      system:
+        opts.systemInstruction +
+        (opts.jsonSchema
+          ? "\nReturn ONLY a single strict valid JSON object with no surrounding markdown or commentary."
+          : ""),
       messages: [{ role: "user", content: contentBlocks }],
     }),
     signal: opts.signal,

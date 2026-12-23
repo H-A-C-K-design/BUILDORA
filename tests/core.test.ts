@@ -39,9 +39,14 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
   assert.equal(fromOpenAi.includes("claude-sonnet-4-6"), true);
   assert.equal(new Set(fromOpenAi).size, fromOpenAi.length);
 
-  const fromAnthropic = buildFailoverCandidateList("claude-sonnet-5-5");
-  assert.equal(fromAnthropic[0], "claude-sonnet-5-5");
+  const fromAnthropic = buildFailoverCandidateList("claude-sonnet-5-6");
+  assert.equal(fromAnthropic[0], "claude-sonnet-5-6");
   assert.equal(fromAnthropic[1], "gemini-3.5-flash-lite");
+
+  assert.deepEqual(normalizeModelId("claude-future-preview"), {
+    provider: "anthropic",
+    model: "claude-sonnet-5-6",
+  });
 
   const fromGemini = buildFailoverCandidateList("gemini-4-neon");
   assert.equal(fromGemini[0], "gemini-4-neon");
