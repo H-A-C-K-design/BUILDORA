@@ -33,7 +33,7 @@ export default function CreateProjectPage() {
   const [description, setDescription] = useState("");
   const [applicationType, setApplicationType] = useState<string>("SaaS Platform");
   const [framework, setFramework] = useState("Next.js (TypeScript)");
-  const [preferredModel, setPreferredModel] = useState("gemini-4-hydrogen");
+  const [preferredModel, setPreferredModel] = useState("gemini-3.5-flash-lite");
   const [databasePreference, setDatabasePreference] = useState("Firebase Firestore");
   const [authRequired, setAuthRequired] = useState(true);
   const [initialPrompt, setInitialPrompt] = useState("");

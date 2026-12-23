@@ -6,6 +6,7 @@ import { handleApiError, jsonError } from "@/lib/api/responses";
 import { orchestrateBuildWorkflow, type AgentName } from "@/lib/ai/agents";
 import { AiConfigurationError } from "@/lib/ai/client";
 import { checkRateLimit } from "@/lib/security/rate-limit";
+import { redactSecretsInText } from "@/lib/security/scanner";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -103,13 +104,19 @@ export async function POST(
             send(evt.type, evt.data);
           }
         } catch (err) {
+          const rawMsg = err instanceof Error ? redactSecretsInText(err.message) : "";
+          const isSafeActionable =
+            err instanceof AiConfigurationError ||
+            rawMsg === "ABORTED_BY_USER" ||
+            /OpenAI API|Anthropic API|Gemini|credit|quota|Rate limit|503|429|timed out|JSON|Project not found|stream/i.test(
+              rawMsg
+            );
           const message =
             err instanceof AiConfigurationError
               ? err.message
-              : err instanceof Error &&
-                (err.message === "ABORTED_BY_USER" || process.env.NODE_ENV !== "production")
-              ? err.message
-              : "Builder generation failed. Please try again.";
+              : isSafeActionable || process.env.NODE_ENV !== "production"
+              ? rawMsg.slice(0, 280)
+              : "Builder generation failed. Switch to Gemini 3.5 Flash Lite or check Integrations.";
           const code =
             err instanceof AiConfigurationError
               ? "AI_NOT_CONFIGURED"

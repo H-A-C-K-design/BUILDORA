@@ -29,6 +29,11 @@ export const SELECTABLE_MODEL_OPTIONS: ReadonlyArray<{
   detailedLabel: string;
 }> = [
   {
+    id: "gemini-3.5-flash-lite",
+    label: "gemini-3.5-flash-lite (Recommended)",
+    detailedLabel: "gemini-3.5-flash-lite (Recommended · Fast Live)",
+  },
+  {
     id: "gemini-4-hydrogen",
     label: "gemini-4-hydrogen",
     detailedLabel: "gemini-4-hydrogen (Balanced Default)",
@@ -42,11 +47,6 @@ export const SELECTABLE_MODEL_OPTIONS: ReadonlyArray<{
     id: "gemini-4-carbon",
     label: "gemini-4-carbon",
     detailedLabel: "gemini-4-carbon (Deep Reasoning & Audits)",
-  },
-  {
-    id: "gemini-3.5-flash-lite",
-    label: "gemini-3.5-flash-lite",
-    detailedLabel: "gemini-3.5-flash-lite (High Throughput)",
   },
   { id: "gpt-4.1", label: "gpt-4.1", detailedLabel: "gpt-4.1 (OpenAI)" },
   { id: "gpt-4o", label: "gpt-4o", detailedLabel: "gpt-4o (OpenAI)" },

@@ -97,6 +97,9 @@ function buildGeminiInteractionPayload(opts: {
     model: opts.model,
     system_instruction: opts.systemInstruction,
     input: inputParts.length === 1 ? opts.prompt : inputParts,
+    generation_config: {
+      max_output_tokens: 16384,
+    },
   };
 
   if (opts.stream) {
@@ -203,7 +206,18 @@ export async function runTextModel(opts: {
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Anthropic API error (${res.status}): ${errText}`);
+      if (
+        res.status === 401 ||
+        res.status === 402 ||
+        res.status === 403 ||
+        (res.status === 400 && /credit balance|billing|insufficient|api[_ ]?key/i.test(errText))
+      ) {
+        throw new AiConfigurationError(
+          `Anthropic API cannot serve this request (${res.status}): credit balance exhausted or invalid key. Switch to Gemini 3.5 Flash Lite or update your Anthropic key in Integrations.`,
+          "anthropic"
+        );
+      }
+      throw new Error(`Anthropic API error (${res.status}): ${errText.slice(0, 220)}`);
     }
 
     const json = (await res.json()) as {
@@ -270,7 +284,19 @@ export async function runTextModel(opts: {
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`OpenAI API error (${res.status}): ${errText}`);
+      if (
+        res.status === 401 ||
+        res.status === 402 ||
+        res.status === 403 ||
+        res.status === 429 ||
+        /insufficient_quota|credit_balance_exhausted|no credits remaining|billing/i.test(errText)
+      ) {
+        throw new AiConfigurationError(
+          `OpenAI API quota/credits exhausted (${res.status}). Switch to Gemini 3.5 Flash Lite or add OpenAI billing credits / key in Integrations.`,
+          "openai"
+        );
+      }
+      throw new Error(`OpenAI API error (${res.status}): ${errText.slice(0, 220)}`);
     }
 
     const json = (await res.json()) as {
@@ -419,9 +445,11 @@ export async function* streamTextModel(opts: {
 
   type StreamEvent = {
     event_type?: string;
+    error?: { message?: string; code?: string };
     delta?: { type?: string; text?: string };
     interaction?: {
       id?: string;
+      status?: string;
       usage?: {
         total_input_tokens?: number;
         total_output_tokens?: number;
@@ -451,6 +479,9 @@ export async function* streamTextModel(opts: {
   for (let i = 0; i < candidates.length; i++) {
     const candidate = candidates[i];
     const hasFallback = i + 1 < candidates.length;
+    fullText = "";
+    let streamCompleted = false;
+
     try {
       const payload = buildGeminiInteractionPayload({
         model: candidate.model,
@@ -469,6 +500,11 @@ export async function* streamTextModel(opts: {
         if (opts.signal?.aborted) {
           throw new Error("ABORTED_BY_USER");
         }
+        if (event.event_type === "error" || event.event_type === "interaction.failed") {
+          throw new Error(
+            event.error?.message || `Gemini stream failed (${event.event_type}).`
+          );
+        }
         if (event.event_type === "step.delta" && event.delta?.type === "text") {
           const chunk = event.delta.text ?? "";
           if (chunk) {
@@ -476,11 +512,16 @@ export async function* streamTextModel(opts: {
             yield { type: "delta", text: chunk };
           }
         } else if (event.event_type === "interaction.completed" && event.interaction) {
+          streamCompleted = true;
           interactionId = event.interaction.id ?? null;
           promptTokens = event.interaction.usage?.total_input_tokens ?? 0;
           completionTokens = event.interaction.usage?.total_output_tokens ?? 0;
           totalTokens = event.interaction.usage?.total_tokens ?? 0;
         }
+      }
+
+      if (!streamCompleted && !fullText.trim()) {
+        throw new Error("Gemini stream ended without output.");
       }
       break;
     } catch (err) {
@@ -489,7 +530,8 @@ export async function* streamTextModel(opts: {
         !opts.signal?.aborted &&
         !fullText &&
         (isGeminiCapacityError(err) ||
-          (candidate.usePrev && isRetryableInteractionError(err)));
+          (candidate.usePrev && isRetryableInteractionError(err)) ||
+          /ended without output/i.test(err instanceof Error ? err.message : ""));
       if (canRetry) {
         continue;
       }

@@ -850,7 +850,81 @@ ${existingFilesContext}`;
       },
     };
 
-    const bundleResult = await bundleProjectPreview(currentFiles, project.name);
+    let bundleResult = await bundleProjectPreview(currentFiles, project.name);
+
+    // Self-healing auto-repair pass: if generated TSX truncated or has syntax errors (e.g. Unexpected end of file),
+    // repair the broken file once before reporting failure.
+    if (
+      !bundleResult.success &&
+      bundleResult.errors.length > 0 &&
+      !opts.signal?.aborted &&
+      !opts.onlyAgent
+    ) {
+      const targetErr = bundleResult.errors[0];
+      const normalizedErrFile = targetErr.file.replace(/^virtual:/, "");
+      const brokenFile =
+        currentFiles.find((f) => f.path === normalizedErrFile) ||
+        currentFiles.find((f) => f.path === "src/App.tsx");
+
+      if (brokenFile) {
+        yield {
+          type: "agent.status",
+          data: {
+            agent: "Testing",
+            status: "running",
+            summary: `Auto-repairing compile error in ${brokenFile.path} (${targetErr.text})...`,
+          },
+        };
+        try {
+          const repairResp = await runTextModel({
+            userId: opts.userId,
+            requestedModel: activeModel,
+            systemInstruction:
+              "You are the Buildora Code Repair Engine. Fix compilation errors or truncated JSX/TSX endings and output ONLY a single <buildora_file path=\"...\" action=\"upsert\">...</buildora_file> tag with the complete, valid file code.",
+            prompt: `Project: ${project.name}
+Compile Error: ${brokenFile.path}:${targetErr.line} - ${targetErr.text}
+
+Broken Source File (${brokenFile.path}):
+${brokenFile.content.slice(0, 28_000)}`,
+            signal: opts.signal,
+          });
+          totalTokensUsed += repairResp.totalTokens;
+          const repairMatch = repairResp.text.match(
+            /<buildora_file\b[^>]*>([\s\S]*?)(?:<\/buildora_file>|$)/i
+          );
+          let repairedCode = (repairMatch ? repairMatch[1] : repairResp.text)
+            .replace(/^\r?\n/, "")
+            .replace(/\r?\n$/, "");
+          const fenceMatch = repairedCode.match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
+          if (fenceMatch) repairedCode = fenceMatch[1];
+
+          if (repairedCode.trim().length > 20) {
+            await upsertProjectFile({
+              projectId: opts.projectId,
+              userId: opts.userId,
+              path: brokenFile.path,
+              language: detectLanguageFromPath(brokenFile.path),
+              content: repairedCode,
+            });
+            yield {
+              type: "file.updated",
+              data: {
+                path: brokenFile.path,
+                language: detectLanguageFromPath(brokenFile.path),
+                action: "upsert",
+              },
+            };
+            const refreshedFiles = currentFiles.map((f) =>
+              f.path === brokenFile.path ? { ...f, content: repairedCode } : f
+            );
+            bundleResult = await bundleProjectPreview(refreshedFiles, project.name);
+          }
+        } catch {
+          // Keep original bundleResult if auto-repair could not run
+        }
+      }
+    }
+
     const testSummary = bundleResult.success
       ? `Compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
       : `Detected ${bundleResult.errors.length} compile error(s) across ${bundleResult.fileCount} files.`;

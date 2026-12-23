@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -94,6 +94,7 @@ export default function DashboardOverviewPage() {
   const [selectedModel, setSelectedModel] = useState("gemini-3.5-flash-lite");
   const [selectedFramework, setSelectedFramework] = useState("Next.js (TypeScript)");
   const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<"workspaces" | "activity">("workspaces");
   const [railSearch, setRailSearch] = useState("");
@@ -123,7 +124,8 @@ export default function DashboardOverviewPage() {
   const handleQuickCreateAndBuild = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const prompt = quickPrompt.trim();
-    if (!prompt || creating) return;
+    if (!prompt || creating || creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(true);
     setCreateError(null);
     try {
@@ -161,6 +163,7 @@ export default function DashboardOverviewPage() {
     } catch {
       setCreateError("Network error initializing project.");
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   };

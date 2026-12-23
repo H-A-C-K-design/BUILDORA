@@ -370,8 +370,9 @@ export default function BuilderWorkspace({
   };
 
   const sendPrompt = useCallback(
-    async (promptText: string) => {
+    async (promptText: string, overrideModel?: string) => {
       if (!promptText.trim() || !conversationId || streaming) return;
+      const modelToUse = overrideModel || model;
 
       setStreamError(null);
       setStreaming(true);
@@ -451,7 +452,7 @@ export default function BuilderWorkspace({
           body: JSON.stringify({
             conversationId,
             prompt: promptText,
-            model,
+            model: modelToUse,
             attachments: sentAttachments,
           }),
           signal: controller.signal,
@@ -755,17 +756,33 @@ export default function BuilderWorkspace({
               {streamError && (
                 <div className="rounded-2xl p-3 border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div>
+                  <div className="space-y-1.5">
                     <p className="font-semibold">Generation Notice</p>
                     <p>{streamError}</p>
-                    {streamError.includes("GEMINI_API_KEY") && (
-                      <Link
-                        href="/dashboard/integrations"
-                        className="underline font-medium text-[11px] mt-1 inline-block"
-                      >
-                        Configure API Key in Integrations
-                      </Link>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {model !== "gemini-3.5-flash-lite" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModel("gemini-3.5-flash-lite");
+                            setStreamError(null);
+                            void sendPrompt(resumePrompt, "gemini-3.5-flash-lite");
+                          }}
+                          className="rounded-full bg-[#111827] text-white px-3 py-1 text-[10px] font-medium hover:bg-[#1F2937] cursor-pointer"
+                        >
+                          Switch to gemini-3.5-flash-lite &amp; Retry
+                        </button>
+                      )}
+                      {(streamError.includes("GEMINI_API_KEY") ||
+                        streamError.includes("Integrations")) && (
+                        <Link
+                          href="/dashboard/integrations"
+                          className="underline font-medium text-[11px]"
+                        >
+                          Configure API Key in Integrations
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
