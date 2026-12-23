@@ -9,7 +9,9 @@ import argparse
 import gc
 import json
 import math
+import os
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import bitsandbytes as bnb
@@ -168,6 +170,30 @@ def main():
     merged_dir = Path(args.merged_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     merged_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = out_dir.parent / ".training-lock.json"
+    lock_path.write_text(
+        json.dumps(
+            {
+                "pid": os.getpid(),
+                "script": "training/train_qlora.py",
+                "startedAt": datetime.now(timezone.utc).isoformat(),
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    try:
+        _run_training_and_merge(args, base_path, out_dir, merged_dir)
+    finally:
+        try:
+            if lock_path.exists():
+                lock_path.unlink()
+        except OSError:
+            pass
+
+
+def _run_training_and_merge(args, base_path: Path, out_dir: Path, merged_dir: Path):
 
     amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     print(f"[train] Device={torch.cuda.get_device_name(0)} dtype={amp_dtype} max_seq_len={args.max_seq_len} epochs={args.epochs}")

@@ -11,3 +11,4 @@ out/
 next-env.d.ts
 .buildora-workspaces/
 .buildora-models/
+training/__pycache__/

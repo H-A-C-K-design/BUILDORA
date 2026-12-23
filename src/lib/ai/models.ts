@@ -146,8 +146,14 @@ export const AUTO_FAILOVER_MODELS = [
  * Returns an ordered, deduplicated failover chain starting with the requested model
  * and falling back to healthy fast Gemini and cross-provider models automatically.
  */
-export function buildFailoverCandidateList(requested?: string | null): string[] {
+export function buildFailoverCandidateList(
+  requested?: string | null,
+  allowFailover = true
+): string[] {
   const { model: normalized } = normalizeModelId(requested);
+  if (!allowFailover) {
+    return [normalized];
+  }
   const seen = new Set<string>();
   const out: string[] = [];
 
@@ -167,4 +173,23 @@ export function buildFailoverCandidateList(requested?: string | null): string[] 
     pushUnique(fallback);
   }
   return out;
+}
+
+export function formatModelExhaustionMessage(opts: {
+  requestedModel?: string | null;
+  allowFailover: boolean;
+  failures: string[];
+}): string {
+  const targetModel = normalizeModelId(opts.requestedModel).model;
+  const joined = opts.failures.join("; ");
+  if (!opts.allowFailover) {
+    if (/QLoRA|GPU.*busy/i.test(joined)) {
+      return `${targetModel} cannot run right now because the local GPU is busy running QLoRA model training. Turn Auto-Fallback On or switch to a cloud model (e.g., gemini-3.5-flash-lite).`;
+    }
+    return `${targetModel} failed (${joined}). Turn Auto-Fallback On to fall back automatically, or check your model configuration.`;
+  }
+  if (/QLoRA|GPU.*busy|local server unreachable/i.test(joined) && opts.failures.length === 1) {
+    return `${targetModel} could not start (${joined}). Switch to a cloud model or ensure local GPU inference is free.`;
+  }
+  return `All configured AI models failed (${joined}). Add a funded API key in Dashboard -> Integrations.`;
 }

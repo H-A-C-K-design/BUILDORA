@@ -1,11 +1,23 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { encryptSecret, decryptSecret, maskSecret } from "../src/lib/crypto.ts";
 import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/scanner.ts";
 import { bundleProjectPreview, validateLucideImports } from "../src/lib/preview/bundler.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
-import { normalizeModelId, buildFailoverCandidateList } from "../src/lib/ai/models.ts";
-import { ensureLocalCustomLlmReady, isLoopbackUrl, LocalLlmRuntimeError } from "../src/lib/ai/local-runtime.ts";
+import {
+  normalizeModelId,
+  buildFailoverCandidateList,
+  formatModelExhaustionMessage,
+} from "../src/lib/ai/models.ts";
+import {
+  ensureLocalCustomLlmReady,
+  getActiveTrainingLock,
+  isLoopbackUrl,
+  LocalLlmRuntimeError,
+} from "../src/lib/ai/local-runtime.ts";
 import {
   sanitizeDownloadFilename,
   sanitizeRelativeProjectPath,
@@ -64,6 +76,60 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
   assert.equal(isLoopbackUrl("http://127.0.0.1:8090/v1"), true);
   assert.equal(isLoopbackUrl("http://localhost:8090/v1"), true);
   assert.equal(isLoopbackUrl("https://llm.example.com/v1"), false);
+
+  assert.deepEqual(
+    buildFailoverCandidateList("qwen2.5-coder-7b-local", false),
+    ["qwen2.5-coder-7b-local"]
+  );
+  assert.equal(
+    buildFailoverCandidateList("qwen2.5-coder-7b-local", true).includes("gemini-3.5-flash-lite"),
+    true
+  );
+
+  const strictGpuErr = formatModelExhaustionMessage({
+    requestedModel: "qwen2.5-coder-7b-local",
+    allowFailover: false,
+    failures: ["qwen2.5-coder-7b-local: local GPU is busy running QLoRA training"],
+  });
+  assert.equal(strictGpuErr.includes("Turn Auto-Fallback On"), true);
+  assert.equal(strictGpuErr.includes("Dashboard -> Integrations"), false);
+});
+
+test("Bundler reconciles named-only and default-only component exports across modules", async () => {
+  const mixed = await bundleProjectPreview(
+    [
+      {
+        path: "src/components/Reveal.tsx",
+        language: "typescript",
+        content: `import React from "react";
+export function Reveal({ children }: { children: React.ReactNode }) {
+  return <div className="reveal">{children}</div>;
+}`,
+      },
+      {
+        path: "src/components/Badge.tsx",
+        language: "typescript",
+        content: `import React from "react";
+export default function Badge() {
+  return <span>Pro</span>;
+}`,
+      },
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `import React from "react";
+import Reveal from "./components/Reveal";
+import { Badge } from "./components/Badge";
+export default function App() {
+  return <Reveal><Badge /></Reveal>;
+}`,
+      },
+    ],
+    "ExportShimApp"
+  );
+
+  assert.equal(mixed.success, true, `Bundler failed: ${JSON.stringify(mixed.errors)}`);
+  assert.equal(mixed.errors.length, 0);
 });
 
 test("Serverless guardrail blocks loopback custom LLM URLs explicitly", async () => {
@@ -276,4 +342,74 @@ export default function App() { return <div><Google /><ChartBar2 /><Shield /></d
   assert.equal(out.html.includes("Globe as Google"), true);
   assert.equal(out.html.includes("BarChart2 as ChartBar2"), true);
   assert.equal(out.warnings.length >= 2, true);
+});
+
+test("Bundler renders vanilla HTML + CSS + reveal JS without mistaking script files for React entry", async () => {
+  const vanilla = [
+    {
+      path: "index.html",
+      language: "html",
+      content: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>Apex Shop</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <section class="reveal"><h1>Shop</h1></section>
+  <script src="reveal.js"></script>
+</body>
+</html>`,
+    },
+    {
+      path: "styles.css",
+      language: "css",
+      content: `.reveal { opacity: 0; transition: opacity 0.6s; } .reveal.visible { opacity: 1; }`,
+    },
+    {
+      path: "reveal.js",
+      language: "javascript",
+      content: `document.querySelectorAll('.reveal').forEach((el) => el.classList.add('visible'));`,
+    },
+  ];
+
+  const out = await bundleProjectPreview(vanilla, "Apex Shop");
+  assert.equal(out.success, true);
+  assert.equal(out.errors.length, 0);
+  assert.equal(out.html.includes(".reveal.visible { opacity: 1; }"), true);
+  assert.equal(out.html.includes("el.classList.add('visible')"), true);
+  assert.equal(out.html.includes(`href="./styles.css"`), false);
+  assert.equal(out.html.includes(`src="reveal.js"`), false);
+});
+
+test("GPU training lock blocks conflicting local llama-server launch and auto-cleans stale locks", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "buildora-lock-test-"));
+  const modelsDir = path.join(tmpRoot, ".buildora-models");
+  fs.mkdirSync(modelsDir, { recursive: true });
+  const lockFile = path.join(modelsDir, ".training-lock.json");
+
+  try {
+    fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid }), "utf8");
+    const active = getActiveTrainingLock(tmpRoot);
+    assert.equal(active?.pid, process.pid);
+
+    await assert.rejects(
+      () =>
+        ensureLocalCustomLlmReady({
+          baseUrl: "http://127.0.0.1:8090/v1",
+          requestedModel: "qwen2.5-coder-7b-local",
+          modelName: "qwen2.5-coder-7b-local",
+          rootDir: tmpRoot,
+        }),
+      (err: unknown) =>
+        err instanceof LocalLlmRuntimeError && err.message.includes("QLoRA model training")
+    );
+
+    // Dead PID lock should auto-clean cleanly
+    fs.writeFileSync(lockFile, JSON.stringify({ pid: 999999 }), "utf8");
+    assert.equal(getActiveTrainingLock(tmpRoot), null);
+    assert.equal(fs.existsSync(lockFile), false);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });

@@ -127,6 +127,7 @@ export async function* orchestrateBuildWorkflow(opts: {
   conversationId: string;
   prompt: string;
   requestedModel?: string | null;
+  allowFailover?: boolean;
   attachments?: MultimodalAttachment[];
   previousInteractionId?: string | null;
   onlyAgent?: AgentName;
@@ -213,6 +214,7 @@ ${existingFilesContext}`,
             "filesToWrite",
           ],
         },
+        allowFailover: opts.allowFailover,
         signal: opts.signal,
       });
 
@@ -222,11 +224,6 @@ ${existingFilesContext}`,
       plan = extractJsonObject(plannerResp.text);
 
       if (plannerResp.switchedFrom) {
-        await db
-          .collection("projects")
-          .doc(opts.projectId)
-          .update({ preferred_model: plannerResp.modelUsed, updated_at: nowIso() })
-          .catch(() => {});
         yield {
           type: "model.switched",
           data: {
@@ -347,6 +344,7 @@ ${
           },
           required: ["summary", "tables", "migrationSql"],
         },
+        allowFailover: opts.allowFailover,
         signal: opts.signal,
       });
 
@@ -356,11 +354,6 @@ ${
       const dbJson = extractJsonObject(dbResp.text);
 
       if (dbResp.switchedFrom) {
-        await db
-          .collection("projects")
-          .doc(opts.projectId)
-          .update({ preferred_model: dbResp.modelUsed, updated_at: nowIso() })
-          .catch(() => {});
         yield {
           type: "model.switched",
           data: {
@@ -617,6 +610,7 @@ ${existingFilesContext}`;
         prompt: fullUserPrompt,
         attachments: opts.attachments,
         previousInteractionId: opts.previousInteractionId,
+        allowFailover: opts.allowFailover,
         signal: opts.signal,
       })) {
         if (chunk.type === "delta") {
@@ -664,11 +658,6 @@ ${existingFilesContext}`;
           totalTokensUsed += chunk.totalTokens;
 
           if (chunk.switchedFrom) {
-            await db
-              .collection("projects")
-              .doc(opts.projectId)
-              .update({ preferred_model: chunk.modelUsed, updated_at: nowIso() })
-              .catch(() => {});
             yield {
               type: "model.switched",
               data: {
@@ -941,6 +930,7 @@ Compile Error: ${brokenFile.path}:${targetErr.line} - ${targetErr.text}
 
 Broken Source File (${brokenFile.path}):
 ${brokenFile.content.slice(0, 28_000)}`,
+            allowFailover: opts.allowFailover,
             signal: opts.signal,
           });
           totalTokensUsed += repairResp.totalTokens;

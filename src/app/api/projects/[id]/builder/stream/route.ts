@@ -18,6 +18,7 @@ const streamSchema = z.object({
   conversationId: z.string().min(1),
   prompt: z.string().trim().min(1, "Prompt is required").max(16_000),
   model: z.string().trim().optional(),
+  allowFailover: z.boolean().optional(),
   onlyAgent: z
     .enum(["Planner", "Frontend", "Backend", "Database", "Testing", "Security"])
     .optional(),
@@ -96,6 +97,7 @@ export async function POST(
             conversationId: convDoc.id,
             prompt: body.prompt,
             requestedModel: body.model,
+            allowFailover: body.allowFailover,
             attachments: body.attachments,
             previousInteractionId: conv.last_interaction_id,
             onlyAgent: body.onlyAgent as AgentName | undefined,

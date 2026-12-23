@@ -26,6 +26,7 @@ export default async function CodeEditorPage() {
 
   return (
     <BuilderWorkspace
+      key={project.id}
       projectId={project.id}
       projectName={project.name}
       preferredModel={project.preferred_model}

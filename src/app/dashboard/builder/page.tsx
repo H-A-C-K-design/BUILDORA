@@ -35,6 +35,7 @@ export default async function DefaultBuilderPage() {
 
   return (
     <BuilderWorkspace
+      key={project.id}
       projectId={project.id}
       projectName={project.name}
       preferredModel={project.preferred_model}

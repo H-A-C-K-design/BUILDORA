@@ -18,6 +18,43 @@ interface LocalLlmStateFile {
   variant?: string;
 }
 
+export interface TrainingLockInfo {
+  pid: number;
+  startedAt?: string;
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    return code === "EPERM";
+  }
+}
+
+export function getActiveTrainingLock(rootDir = process.cwd()): TrainingLockInfo | null {
+  const lockPath = path.join(rootDir, ".buildora-models", ".training-lock.json");
+  if (!fs.existsSync(lockPath)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(lockPath, "utf8")) as Partial<TrainingLockInfo>;
+    if (typeof raw.pid !== "number" || !Number.isInteger(raw.pid) || raw.pid <= 0) {
+      return null;
+    }
+    if (!isProcessAlive(raw.pid)) {
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {
+        // ignore cleanup race
+      }
+      return null;
+    }
+    return { pid: raw.pid, startedAt: raw.startedAt };
+  } catch {
+    return null;
+  }
+}
+
 declare global {
   var __buildoraLocalLlmChild: ChildProcess | undefined;
   var __buildoraLocalLlmBootPromise: Promise<void> | undefined;
@@ -110,6 +147,7 @@ export async function ensureLocalCustomLlmReady(opts: {
   requestedModel: string;
   modelName: string;
   signal?: AbortSignal;
+  rootDir?: string;
 }): Promise<void> {
   if (isServerlessRuntime()) {
     if (isLoopbackUrl(opts.baseUrl)) {
@@ -122,6 +160,14 @@ export async function ensureLocalCustomLlmReady(opts: {
 
   if (!isLoopbackUrl(opts.baseUrl)) {
     return;
+  }
+
+  const resolvedRootDir = opts.rootDir ?? process.cwd();
+  const trainingLock = getActiveTrainingLock(resolvedRootDir);
+  if (trainingLock) {
+    throw new LocalLlmRuntimeError(
+      `Local GPU is busy running QLoRA model training (PID ${trainingLock.pid}); skipping local spawn so Buildora switches cleanly to cloud fallback.`
+    );
   }
 
   const wantTrained =
@@ -160,7 +206,7 @@ export async function ensureLocalCustomLlmReady(opts: {
       await waitForPortCleared(opts.baseUrl, 4500);
     }
 
-    const rootDir = process.cwd();
+    const rootDir = resolvedRootDir;
     const launcherScript = path.join(rootDir, "scripts", "start-local-llm.mjs");
     const targetGguf = wantTrained
       ? path.join(rootDir, ".buildora-models", "buildora-web-1.5b", "buildora-web-1.5b-q8_0.gguf")

@@ -140,6 +140,82 @@ function resolveRelative(fromDir: string, target: string): string[] {
   ];
 }
 
+function hasReactAppEntry(fileMap: Map<string, ProjectFileInput>): boolean {
+  for (const file of fileMap.values()) {
+    if (file.path.startsWith("api/") || file.path.startsWith("src/app/api/")) {
+      continue;
+    }
+    if (/\.(tsx|jsx|ts)$/i.test(file.path)) {
+      return true;
+    }
+    if (
+      file.path.endsWith(".js") &&
+      /(?:from\s+["']react["']|require\(["']react["']\)|export\s+default\s+function\s+[A-Z])/.test(
+        file.content
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function bundleStaticHtmlWorkspace(
+  fileMap: Map<string, ProjectFileInput>,
+  indexHtmlFile: ProjectFileInput
+): BundleCompileResult {
+  const cssFiles = Array.from(fileMap.values())
+    .filter((f) => f.path.endsWith(".css"))
+    .map((f) => `<style>\n${f.content.replace(/<\/style>/gi, "<\\/style>")}\n</style>`)
+    .join("\n");
+
+  const jsFiles = Array.from(fileMap.values())
+    .filter(
+      (f) =>
+        f.path.endsWith(".js") &&
+        !f.path.startsWith("api/") &&
+        !f.path.startsWith("src/app/api/")
+    )
+    .map((f) => `<script>\n${f.content.replace(/<\/script>/gi, "<\\/script>")}\n</script>`)
+    .join("\n");
+
+  let html = indexHtmlFile.content
+    // Strip relative stylesheet links / local script tags that exist in the workspace so inlined assets don't double-load or 404
+    .replace(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/gi, (full, href: string) => {
+      const cleanHref = normalizePath(href.split("?")[0]);
+      return fileMap.has(cleanHref) || fileMap.has(`public/${cleanHref}`) ? "" : full;
+    })
+    .replace(/<script\b[^>]*src=["']([^"']+)["'][^>]*>\s*<\/script>/gi, (full, src: string) => {
+      const cleanSrc = normalizePath(src.split("?")[0]);
+      return fileMap.has(cleanSrc) || fileMap.has(`public/${cleanSrc}`) ? "" : full;
+    });
+
+  const headInjection = `${cssFiles}\n${buildErrorBridgeScript()}`;
+  if (/<\/head>/i.test(html)) {
+    html = html.replace(/<\/head>/i, `${headInjection}\n</head>`);
+  } else if (/<body\b[^>]*>/i.test(html)) {
+    html = html.replace(/<body\b[^>]*>/i, `<head>\n${headInjection}\n</head>\n$&`);
+  } else {
+    html = `${headInjection}\n${html}`;
+  }
+
+  if (jsFiles) {
+    if (/<\/body>/i.test(html)) {
+      html = html.replace(/<\/body>/i, `${jsFiles}\n</body>`);
+    } else {
+      html = `${html}\n${jsFiles}`;
+    }
+  }
+
+  return {
+    success: true,
+    html,
+    errors: [],
+    warnings: [],
+    fileCount: fileMap.size,
+  };
+}
+
 function pickEntryFile(fileMap: Map<string, ProjectFileInput>): string | null {
   const candidates = [
     "src/main.tsx",
@@ -238,26 +314,17 @@ export async function bundleProjectPreview(
     };
   }
 
-  // If pure static HTML project with no TS/TSX/JSX entry
-  const entry = pickEntryFile(fileMap);
+  // Prefer static HTML workspaces when index.html exists without React/TS/JSX files
   const indexHtmlFile = fileMap.get("index.html") ?? fileMap.get("public/index.html");
+  if (indexHtmlFile && !hasReactAppEntry(fileMap)) {
+    return bundleStaticHtmlWorkspace(fileMap, indexHtmlFile);
+  }
+
+  // React/TSX/JSX entry compilation
+  const entry = pickEntryFile(fileMap);
 
   if (!entry && indexHtmlFile) {
-    const cssFiles = Array.from(fileMap.values())
-      .filter((f) => f.path.endsWith(".css"))
-      .map((f) => `<style>\n${f.content}\n</style>`)
-      .join("\n");
-    const html = indexHtmlFile.content.replace(
-      "</head>",
-      `${cssFiles}\n${buildErrorBridgeScript()}\n</head>`
-    );
-    return {
-      success: true,
-      html,
-      errors: [],
-      warnings: [],
-      fileCount: fileMap.size,
-    };
+    return bundleStaticHtmlWorkspace(fileMap, indexHtmlFile);
   }
 
   if (!entry) {
@@ -524,6 +591,30 @@ if (RootComponent) {
           !/import\s+React\b/.test(transformedInput)
         ) {
           transformedInput = `import React from "react";\n${transformedInput}`;
+        }
+
+        if (loader !== "json") {
+          if (!/\bexport\s+default\b/.test(transformedInput)) {
+            const namedCompMatch = transformedInput.match(
+              /\bexport\s+(?:async\s+)?(?:function|const|class)\s+([A-Z][A-Za-z0-9_$]*)\b/
+            );
+            if (namedCompMatch) {
+              transformedInput = `${transformedInput}\nexport default ${namedCompMatch[1]};\n`;
+            }
+          } else {
+            const defaultFnMatch = transformedInput.match(
+              /\bexport\s+default\s+(?:async\s+)?(?:function|class)\s+([A-Z][A-Za-z0-9_$]*)\b/
+            );
+            if (defaultFnMatch) {
+              const name = defaultFnMatch[1];
+              const alreadyNamedRe = new RegExp(
+                `\\bexport\\s+(?:async\\s+)?(?:function|const|let|class)\\s+${name}\\b|\\bexport\\s*\\{[^}]*\\b${name}\\b`
+              );
+              if (!alreadyNamedRe.test(transformedInput)) {
+                transformedInput = `${transformedInput}\nexport { ${name} };\n`;
+              }
+            }
+          }
         }
 
         return { contents: transformedInput, loader };

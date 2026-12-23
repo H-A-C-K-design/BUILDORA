@@ -8,6 +8,7 @@ import {
   ALLOWED_ANTHROPIC_MODELS,
   ALLOWED_CUSTOM_MODELS,
   buildFailoverCandidateList,
+  formatModelExhaustionMessage,
   normalizeModelId,
 } from "@/lib/ai/models";
 import {
@@ -93,6 +94,74 @@ export interface ModelTextResult {
   switchReason?: string;
 }
 
+const DEFAULT_JSON_TIMEOUT_MS = 50_000;
+const DEFAULT_TEXT_TIMEOUT_MS = 110_000;
+const DEFAULT_STREAM_CONNECT_TIMEOUT_MS = 35_000;
+const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 45_000;
+
+function composeAbortSignal(
+  userSignal: AbortSignal | undefined,
+  timeoutMs: number
+): AbortSignal {
+  const timeoutSig = AbortSignal.timeout(timeoutMs);
+  if (!userSignal) return timeoutSig;
+  if (typeof AbortSignal.any === "function") {
+    return AbortSignal.any([userSignal, timeoutSig]);
+  }
+  const controller = new AbortController();
+  if (userSignal.aborted) {
+    controller.abort(userSignal.reason);
+    return controller.signal;
+  }
+  userSignal.addEventListener("abort", () => controller.abort(userSignal.reason), { once: true });
+  timeoutSig.addEventListener("abort", () => controller.abort(timeoutSig.reason), { once: true });
+  return controller.signal;
+}
+
+function createStreamWatchdog(
+  userSignal: AbortSignal | undefined,
+  initialMs = DEFAULT_STREAM_CONNECT_TIMEOUT_MS,
+  idleMs = DEFAULT_STREAM_IDLE_TIMEOUT_MS
+): {
+  signal: AbortSignal;
+  bump: () => void;
+  dispose: () => void;
+} {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const arm = (ms: number) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      const err = new Error(`Model stream timed out after ${Math.round(ms / 1000)}s of inactivity.`);
+      err.name = "TimeoutError";
+      controller.abort(err);
+    }, ms);
+  };
+
+  const onUserAbort = () => controller.abort(userSignal?.reason);
+  if (userSignal) {
+    if (userSignal.aborted) {
+      controller.abort(userSignal.reason);
+      return { signal: controller.signal, bump: () => {}, dispose: () => {} };
+    }
+    userSignal.addEventListener("abort", onUserAbort, { once: true });
+  }
+
+  arm(initialMs);
+
+  return {
+    signal: controller.signal,
+    bump: () => arm(idleMs),
+    dispose: () => {
+      if (timer) clearTimeout(timer);
+      if (userSignal) {
+        userSignal.removeEventListener("abort", onUserAbort);
+      }
+    },
+  };
+}
+
 function buildGeminiInteractionPayload(opts: {
   model: string;
   systemInstruction: string;
@@ -174,8 +243,17 @@ function summarizeProviderError(model: string, err: unknown): string {
   if (/not configured/i.test(msg)) {
     return `${model}: API key not configured`;
   }
+  if (/QLoRA|GPU is busy/i.test(msg)) {
+    return `${model}: local GPU is busy running QLoRA training`;
+  }
+  if (/Local model server unreachable/i.test(msg)) {
+    return `${model}: local GPU server unreachable at 127.0.0.1:8090`;
+  }
   if (/503|high demand/i.test(msg)) {
     return `${model}: high demand (503)`;
+  }
+  if ((err instanceof Error && err.name === "TimeoutError") || /timed out|timeout/i.test(msg)) {
+    return `${model}: timed out`;
   }
   if (/429|rate limit|RESOURCE_EXHAUSTED/i.test(msg)) {
     return `${model}: rate/quota limited (429)`;
@@ -183,7 +261,8 @@ function summarizeProviderError(model: string, err: unknown): string {
   if (/401|403|unauthorized/i.test(msg)) {
     return `${model}: unauthorized key`;
   }
-  return `${model}: ${msg.replace(/\s+/g, " ").slice(0, 90)}`;
+  const clean = msg.replace(/\s+/g, " ");
+  return `${model}: ${clean.length > 140 ? `${clean.slice(0, 140)}...` : clean}`;
 }
 
 async function invokeAnthropicOnce(opts: {
@@ -451,6 +530,12 @@ async function callCustomChatEndpoint(opts: {
       signal: opts.signal,
     });
   } catch (err) {
+    if (opts.signal?.aborted) {
+      throw err;
+    }
+    if (err instanceof Error && err.name === "TimeoutError") {
+      throw new Error(`Custom LLM request timed out (${cfg.baseUrl}): ${err.message}`);
+    }
     throw new AiConfigurationError(
       `Local model server unreachable at ${cfg.baseUrl} (${err instanceof Error ? err.message : "offline"}).`,
       "custom"
@@ -580,14 +665,20 @@ export async function runTextModel(opts: {
   attachments?: MultimodalAttachment[];
   previousInteractionId?: string | null;
   jsonSchema?: Record<string, unknown>;
+  allowFailover?: boolean;
   signal?: AbortSignal;
 }): Promise<ModelTextResult> {
   const { provider: initialProvider, model: initialModel } = normalizeModelId(
     opts.requestedModel
   );
-  const candidates = buildFailoverCandidateList(opts.requestedModel);
+  const candidates = buildFailoverCandidateList(
+    opts.requestedModel,
+    opts.allowFailover ?? true
+  );
   const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic" | "custom">();
   const failures: string[] = [];
+
+  const perAttemptTimeoutMs = opts.jsonSchema ? DEFAULT_JSON_TIMEOUT_MS : DEFAULT_TEXT_TIMEOUT_MS;
 
   for (const candidateModel of candidates) {
     if (opts.signal?.aborted) {
@@ -598,6 +689,8 @@ export async function runTextModel(opts: {
       continue;
     }
 
+    const attemptSignal = composeAbortSignal(opts.signal, perAttemptTimeoutMs);
+
     try {
       const result =
         provider === "custom"
@@ -607,7 +700,7 @@ export async function runTextModel(opts: {
               prompt: opts.prompt,
               attachments: opts.attachments,
               jsonSchema: opts.jsonSchema,
-              signal: opts.signal,
+              signal: attemptSignal,
             })
           : provider === "anthropic"
           ? await invokeAnthropicOnce({
@@ -617,7 +710,7 @@ export async function runTextModel(opts: {
               prompt: opts.prompt,
               attachments: opts.attachments,
               jsonSchema: opts.jsonSchema,
-              signal: opts.signal,
+              signal: attemptSignal,
             })
           : provider === "openai"
           ? await invokeOpenAiOnce({
@@ -627,7 +720,7 @@ export async function runTextModel(opts: {
               prompt: opts.prompt,
               attachments: opts.attachments,
               jsonSchema: opts.jsonSchema,
-              signal: opts.signal,
+              signal: attemptSignal,
             })
           : await invokeGeminiOnce({
               userId: opts.userId,
@@ -638,7 +731,7 @@ export async function runTextModel(opts: {
               previousInteractionId:
                 model === initialModel ? opts.previousInteractionId : null,
               jsonSchema: opts.jsonSchema,
-              signal: opts.signal,
+              signal: attemptSignal,
             });
 
       if (model !== initialModel) {
@@ -661,7 +754,11 @@ export async function runTextModel(opts: {
   }
 
   throw new AiConfigurationError(
-    `All configured AI models failed (${failures.join("; ")}). Add a funded API key in Dashboard -> Integrations.`,
+    formatModelExhaustionMessage({
+      requestedModel: opts.requestedModel ?? initialModel,
+      allowFailover: opts.allowFailover ?? true,
+      failures,
+    }),
     initialProvider
   );
 }
@@ -673,6 +770,7 @@ export async function* streamTextModel(opts: {
   prompt: string;
   attachments?: MultimodalAttachment[];
   previousInteractionId?: string | null;
+  allowFailover?: boolean;
   signal?: AbortSignal;
 }): AsyncGenerator<
   | { type: "delta"; text: string }
@@ -691,7 +789,10 @@ export async function* streamTextModel(opts: {
   const { provider: initialProvider, model: initialModel } = normalizeModelId(
     opts.requestedModel
   );
-  const candidates = buildFailoverCandidateList(opts.requestedModel);
+  const candidates = buildFailoverCandidateList(
+    opts.requestedModel,
+    opts.allowFailover ?? true
+  );
   const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic" | "custom">();
   const failures: string[] = [];
 
@@ -721,6 +822,7 @@ export async function* streamTextModel(opts: {
 
     if (provider === "custom") {
       let fullText = "";
+      const watchdog = createStreamWatchdog(opts.signal);
       try {
         const { res } = await callCustomChatEndpoint({
           requestedModel: model,
@@ -728,11 +830,12 @@ export async function* streamTextModel(opts: {
           prompt: opts.prompt,
           attachments: opts.attachments,
           stream: true,
-          signal: opts.signal,
+          signal: watchdog.signal,
         });
         if (!res.body) {
           throw new Error("Custom LLM stream returned empty body.");
         }
+        watchdog.bump();
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -744,6 +847,7 @@ export async function* streamTextModel(opts: {
           const { done, value } = await reader.read();
           if (done) break;
           if (opts.signal?.aborted) throw new Error("ABORTED_BY_USER");
+          watchdog.bump();
           buf += decoder.decode(value, { stream: true });
           const lines = buf.split(/\r?\n/);
           buf = lines.pop() ?? "";
@@ -795,11 +899,14 @@ export async function* streamTextModel(opts: {
           continue;
         }
         throw err;
+      } finally {
+        watchdog.dispose();
       }
     }
 
     if (provider === "openai" || provider === "anthropic") {
       try {
+        const attemptSignal = composeAbortSignal(opts.signal, DEFAULT_TEXT_TIMEOUT_MS);
         const result =
           provider === "anthropic"
             ? await invokeAnthropicOnce({
@@ -808,7 +915,7 @@ export async function* streamTextModel(opts: {
                 systemInstruction: opts.systemInstruction,
                 prompt: opts.prompt,
                 attachments: opts.attachments,
-                signal: opts.signal,
+                signal: attemptSignal,
               })
             : await invokeOpenAiOnce({
                 userId: opts.userId,
@@ -816,7 +923,7 @@ export async function* streamTextModel(opts: {
                 systemInstruction: opts.systemInstruction,
                 prompt: opts.prompt,
                 attachments: opts.attachments,
-                signal: opts.signal,
+                signal: attemptSignal,
               });
 
         yield { type: "delta", text: result.text };
@@ -869,6 +976,7 @@ export async function* streamTextModel(opts: {
       let totalTokens = 0;
       let streamCompleted = false;
       geminiFailedBeforeDelta = false;
+      const watchdog = createStreamWatchdog(opts.signal);
 
       try {
         const payload = buildGeminiInteractionPayload({
@@ -883,14 +991,16 @@ export async function* streamTextModel(opts: {
           payload as Parameters<typeof ai.interactions.create>[0],
           {
             retries: { strategy: "none" },
-            ...(opts.signal ? { signal: opts.signal } : {}),
+            signal: watchdog.signal,
           }
         )) as AsyncIterable<StreamEvent>;
+        watchdog.bump();
 
         for await (const event of stream) {
           if (opts.signal?.aborted) {
             throw new Error("ABORTED_BY_USER");
           }
+          watchdog.bump();
           if (event.event_type === "error" || event.event_type === "interaction.failed") {
             throw new Error(
               event.error?.message || `Gemini stream failed (${event.event_type}).`
@@ -945,6 +1055,8 @@ export async function* streamTextModel(opts: {
           break;
         }
         throw err;
+      } finally {
+        watchdog.dispose();
       }
     }
 
@@ -954,7 +1066,11 @@ export async function* streamTextModel(opts: {
   }
 
   throw new AiConfigurationError(
-    `All configured AI models failed (${failures.join("; ")}). Add a funded API key in Dashboard -> Integrations.`,
+    formatModelExhaustionMessage({
+      requestedModel: opts.requestedModel ?? initialModel,
+      allowFailover: opts.allowFailover ?? true,
+      failures,
+    }),
     initialProvider
   );
 }
