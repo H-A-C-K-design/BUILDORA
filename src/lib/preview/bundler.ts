@@ -89,17 +89,25 @@ function isNextPageStyle(entryPath: string, content: string): boolean {
 function buildErrorBridgeScript(): string {
   return `
   <script>
+    function isExtensionNoise(msg, file) {
+      var text = String(msg || "") + " " + String(file || "");
+      return /MetaMask|chrome-extension:|moz-extension:|safari-extension:|ResizeObserver loop/i.test(text);
+    }
     window.addEventListener("error", function (event) {
+      var msg = event.message || "Runtime error";
+      if (isExtensionNoise(msg, event.filename)) return;
       window.parent && window.parent.postMessage({
         type: "buildora:preview-error",
-        message: event.message || "Runtime error",
+        message: msg,
         line: event.lineno || 0
       }, "*");
     });
     window.addEventListener("unhandledrejection", function (event) {
+      var msg = (event.reason && event.reason.message) || String(event.reason || "Unhandled promise rejection");
+      if (isExtensionNoise(msg, event.reason && event.reason.stack)) return;
       window.parent && window.parent.postMessage({
         type: "buildora:preview-error",
-        message: (event.reason && event.reason.message) || String(event.reason || "Unhandled promise rejection")
+        message: msg
       }, "*");
     });
   </script>`;

@@ -30,6 +30,12 @@ import {
   Globe,
   Play,
   Terminal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { SELECTABLE_MODEL_OPTIONS } from "@/lib/ai/models";
 import { FourPointStar } from "@/components/home/RevealPrimitives";
@@ -134,8 +140,17 @@ export default function BuilderWorkspace({
   const [localhostState, setLocalhostState] = useState<LocalhostState | null>(null);
   const [localhostBusy, setLocalhostBusy] = useState(false);
 
+  const [showChatPanel, setShowChatPanel] = useState(true);
+  const [showFilesPanel, setShowFilesPanel] = useState(true);
+  const [showFileTree, setShowFileTree] = useState(true);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+
   const abortRef = useRef<AbortController | null>(null);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const autostartConsumedRef = useRef(false);
 
@@ -243,7 +258,11 @@ export default function BuilderWorkspace({
     const onMessage = (event: MessageEvent) => {
       if (event.source !== previewIframeRef.current?.contentWindow) return;
       if (event.data?.type === "buildora:preview-error") {
-        setRuntimeError(String(event.data.message || "Preview runtime error"));
+        const msg = String(event.data.message || "Preview runtime error");
+        if (/MetaMask|chrome-extension|moz-extension|safari-extension|ResizeObserver loop/i.test(msg)) {
+          return;
+        }
+        setRuntimeError(msg);
       }
     };
     window.addEventListener("message", onMessage);
@@ -554,9 +573,6 @@ export default function BuilderWorkspace({
   );
   const currentFile = files.find((f) => f.path === activeFilePath);
 
-  const viewportWidth =
-    viewport === "mobile" ? "390px" : viewport === "tablet" ? "768px" : "100%";
-
   const hasPreviewEntry = files.some((f) => {
     const clean = f.path.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
     return (
@@ -566,6 +582,48 @@ export default function BuilderWorkspace({
         !clean.startsWith("src/app/api/"))
     );
   });
+
+  useEffect(() => {
+    const el = previewStageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      setStageSize({ width: rect.width, height: rect.height });
+    };
+    const timer = requestAnimationFrame(measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(timer);
+      observer.disconnect();
+    };
+  }, [showChatPanel, showFilesPanel, editorOnly, hasPreviewEntry]);
+
+  const targetViewportPx =
+    viewport === "mobile" ? 390 : viewport === "tablet" ? 768 : 1280;
+  const availableStageW = Math.max(260, (stageSize.width || 0) - 20);
+  const availableStageH = Math.max(380, (stageSize.height || 0) - 20);
+  const previewScale =
+    stageSize.width > 0 && availableStageW < targetViewportPx
+      ? Math.max(0.28, availableStageW / targetViewportPx)
+      : 1;
+  const scaledFrameWidth =
+    viewport === "desktop" && previewScale === 1
+      ? "100%"
+      : `${Math.round(targetViewportPx * previewScale)}px`;
+  const innerViewportWidth =
+    viewport === "desktop" && previewScale === 1 ? "100%" : `${targetViewportPx}px`;
+  const innerViewportHeight = `${Math.round(availableStageH / previewScale)}px`;
+
+  const previewColClass =
+    !showChatPanel && !showFilesPanel
+      ? "xl:col-span-12"
+      : !showFilesPanel
+      ? "xl:col-span-9"
+      : !showChatPanel
+      ? "xl:col-span-8"
+      : "xl:col-span-5";
+  const filesColClass = editorOnly ? "xl:col-span-12" : "xl:col-span-4";
 
   const visibleCompileErrors = hasPreviewEntry
     ? compileErrors
@@ -604,6 +662,36 @@ export default function BuilderWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!editorOnly && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowChatPanel((v) => !v)}
+                className="rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1.5 cursor-pointer"
+                title={showChatPanel ? "Hide AI chat panel" : "Show AI chat panel"}
+              >
+                {showChatPanel ? (
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelLeftOpen className="w-3.5 h-3.5" />
+                )}
+                <span>{showChatPanel ? "Hide Chat" : "Show Chat"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFilesPanel((v) => !v)}
+                className="rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1.5 cursor-pointer"
+                title={showFilesPanel ? "Hide files & code bar" : "Show files & code bar"}
+              >
+                {showFilesPanel ? (
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                )}
+                <span>{showFilesPanel ? "Hide Files" : "Show Files"}</span>
+              </button>
+            </>
+          )}
           <Link
             href="/dashboard/localhost"
             className="rounded-full border border-[#E5E7EB] bg-white px-3.5 py-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1.5"
@@ -636,8 +724,8 @@ export default function BuilderWorkspace({
       {/* 3-PANEL LUMINOUS STUDIO WORKSPACE */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 min-h-[77vh]">
         {/* LEFT PANEL — AI ARCHITECT CHAT */}
-        {!editorOnly && (
-          <section className="xl:col-span-4 rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[78vh] overflow-hidden">
+        {!editorOnly && showChatPanel && (
+          <section className="xl:col-span-3 rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[78vh] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Bot className="w-4 h-4 text-[#111827]" />
@@ -927,15 +1015,17 @@ export default function BuilderWorkspace({
 
         {/* CENTER PANEL — LIVE APPLICATION PREVIEW + LOCALHOST SERVER BAR */}
         {!editorOnly && (
-          <section className="xl:col-span-4 rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[78vh] overflow-hidden">
+          <section
+            className={`${previewColClass} rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[78vh] overflow-hidden transition-all duration-200`}
+          >
             <div className="px-3 py-2.5 border-b border-[#F3F4F6] flex items-center justify-between gap-2 bg-[#FAFAFB]">
-              <div className="flex items-center gap-0.5 bg-[#F3F4F6] rounded-full p-0.5">
+              <div className="flex items-center gap-0.5 bg-[#F3F4F6] rounded-full p-0.5 shrink-0">
                 <button
                   onClick={() => setViewport("desktop")}
                   className={`p-1.5 rounded-full cursor-pointer ${
                     viewport === "desktop" ? "bg-white text-[#111827] shadow-2xs" : "text-[#6B7280]"
                   }`}
-                  title="Desktop viewport"
+                  title="Desktop viewport (1280px)"
                 >
                   <Monitor className="w-3.5 h-3.5" />
                 </button>
@@ -944,7 +1034,7 @@ export default function BuilderWorkspace({
                   className={`p-1.5 rounded-full cursor-pointer ${
                     viewport === "tablet" ? "bg-white text-[#111827] shadow-2xs" : "text-[#6B7280]"
                   }`}
-                  title="Tablet viewport"
+                  title="Tablet viewport (768px)"
                 >
                   <Tablet className="w-3.5 h-3.5" />
                 </button>
@@ -953,19 +1043,58 @@ export default function BuilderWorkspace({
                   className={`p-1.5 rounded-full cursor-pointer ${
                     viewport === "mobile" ? "bg-white text-[#111827] shadow-2xs" : "text-[#6B7280]"
                   }`}
-                  title="Mobile viewport"
+                  title="Mobile viewport (390px)"
                 >
                   <Smartphone className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <div className="flex-1 mx-1 rounded-full bg-white border border-[#E5E7EB] px-3 py-1 text-[11px] font-mono truncate text-[#374151]">
-                {localhostState?.running && localhostState.url
-                  ? localhostState.url
-                  : `/preview/${projectId}`}
+              <div className="flex-1 mx-1 rounded-full bg-white border border-[#E5E7EB] px-3 py-1 text-[11px] font-mono truncate text-[#374151] flex items-center justify-between gap-2">
+                <span className="truncate">
+                  {localhostState?.running && localhostState.url
+                    ? localhostState.url
+                    : `/preview/${projectId}`}
+                </span>
+                {stageSize.width > 0 && hasPreviewEntry && (
+                  <span className="text-[10px] text-[#9CA3AF] shrink-0">
+                    {targetViewportPx}px · {Math.round(previewScale * 100)}%
+                  </span>
+                )}
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowFilesPanel((v) => !v)}
+                  className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
+                  title={showFilesPanel ? "Hide Files panel" : "Show Files panel"}
+                >
+                  {showFilesPanel ? (
+                    <PanelRightClose className="w-3.5 h-3.5" />
+                  ) : (
+                    <PanelRightOpen className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const isFull = !showChatPanel && !showFilesPanel;
+                    setShowChatPanel(isFull);
+                    setShowFilesPanel(isFull);
+                  }}
+                  className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
+                  title={
+                    !showChatPanel && !showFilesPanel
+                      ? "Restore sidebars"
+                      : "Expand preview full width"
+                  }
+                >
+                  {!showChatPanel && !showFilesPanel ? (
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
                 <button
                   onClick={() => void loadDiagnostics()}
                   className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
@@ -1047,7 +1176,10 @@ export default function BuilderWorkspace({
               </div>
             )}
 
-            <div className="flex-1 bg-[#F3F4F6] flex items-center justify-center overflow-auto p-2.5">
+            <div
+              ref={previewStageRef}
+              className="flex-1 bg-[#F3F4F6] flex items-center justify-center overflow-hidden p-2.5"
+            >
               {!hasPreviewEntry ? (
                 <div className="w-full h-full bg-white rounded-2xl border border-[#E5E7EB] shadow-sm flex items-center justify-center p-6 text-center">
                   {streaming ? (
@@ -1093,74 +1225,114 @@ export default function BuilderWorkspace({
                   )}
                 </div>
               ) : (
-                <iframe
-                  ref={previewIframeRef}
-                  key={previewNonce}
-                  src={`/api/projects/${projectId}/preview?ts=${previewNonce}`}
-                  title="Live Application Preview"
-                  sandbox="allow-scripts allow-forms allow-modals"
-                  style={{ width: viewportWidth, height: "100%" }}
-                  className="bg-white rounded-2xl border border-[#E5E7EB] shadow-sm transition-all duration-300"
-                />
+                <div
+                  style={{ width: scaledFrameWidth, height: `${availableStageH}px` }}
+                  className="bg-white rounded-2xl border border-[#E5E7EB] shadow-sm overflow-hidden transition-all duration-200"
+                >
+                  <div
+                    style={{
+                      width: innerViewportWidth,
+                      height: innerViewportHeight,
+                      transform: previewScale < 1 ? `scale(${previewScale})` : undefined,
+                      transformOrigin: "top left",
+                    }}
+                  >
+                    <iframe
+                      ref={previewIframeRef}
+                      key={previewNonce}
+                      src={`/api/projects/${projectId}/preview?ts=${previewNonce}`}
+                      title="Live Application Preview"
+                      sandbox="allow-scripts allow-forms allow-modals"
+                      className="w-full h-full border-0 bg-white"
+                    />
+                  </div>
+                </div>
               )}
             </div>
           </section>
         )}
 
         {/* RIGHT PANEL — CODE FILES & LOCALHOST DISK FILES */}
+        {(editorOnly || showFilesPanel) && (
         <section
-          className={`${
-            editorOnly ? "xl:col-span-12" : "xl:col-span-4"
-          } rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[78vh] overflow-hidden`}
+          className={`${filesColClass} rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[78vh] overflow-hidden transition-all duration-200`}
         >
           <div className="px-3.5 py-2.5 border-b border-[#F3F4F6] bg-[#FAFAFB] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 bg-[#F3F4F6] rounded-full p-0.5 text-[11px] font-medium">
-              <button
-                type="button"
-                onClick={() => setRightTab("files")}
-                className={`px-3 py-1 rounded-full cursor-pointer transition-colors ${
-                  rightTab === "files"
-                    ? "bg-white text-[#111827] shadow-2xs"
-                    : "text-[#6B7280]"
-                }`}
-              >
-                Files ({files.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRightTab("localhost");
-                  void loadLocalhostStatus();
-                }}
-                className={`px-3 py-1 rounded-full cursor-pointer transition-colors ${
-                  rightTab === "localhost"
-                    ? "bg-white text-[#111827] shadow-2xs"
-                    : "text-[#6B7280]"
-                }`}
-              >
-                Localhost Disk ({localhostState?.filesOnDisk.length ?? 0})
-              </button>
-            </div>
-
-            {rightTab === "files" && (
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5">
+              {rightTab === "files" && (
                 <button
-                  onClick={() => setShowNewFileInput((v) => !v)}
+                  type="button"
+                  onClick={() => setShowFileTree((v) => !v)}
                   className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
-                  title="Create new file"
+                  title={showFileTree ? "Hide file list bar" : "Show file list bar"}
                 >
-                  <FilePlus className="w-3.5 h-3.5" />
+                  {showFileTree ? (
+                    <PanelLeftClose className="w-3.5 h-3.5" />
+                  ) : (
+                    <PanelLeftOpen className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+              <div className="flex items-center gap-1 bg-[#F3F4F6] rounded-full p-0.5 text-[11px] font-medium">
+                <button
+                  type="button"
+                  onClick={() => setRightTab("files")}
+                  className={`px-3 py-1 rounded-full cursor-pointer transition-colors ${
+                    rightTab === "files"
+                      ? "bg-white text-[#111827] shadow-2xs"
+                      : "text-[#6B7280]"
+                  }`}
+                >
+                  Files ({files.length})
                 </button>
                 <button
-                  onClick={() => void handleSaveFile()}
-                  disabled={!activeFilePath || savingFile}
-                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-40 text-white text-[11px] font-medium cursor-pointer transition-colors"
+                  type="button"
+                  onClick={() => {
+                    setRightTab("localhost");
+                    void loadLocalhostStatus();
+                  }}
+                  className={`px-3 py-1 rounded-full cursor-pointer transition-colors ${
+                    rightTab === "localhost"
+                      ? "bg-white text-[#111827] shadow-2xs"
+                      : "text-[#6B7280]"
+                  }`}
                 >
-                  <Save className="w-3 h-3" />
-                  <span>{savingFile ? "Saving" : "Save"}</span>
+                  Localhost Disk ({localhostState?.filesOnDisk.length ?? 0})
                 </button>
               </div>
-            )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {rightTab === "files" && (
+                <>
+                  <button
+                    onClick={() => setShowNewFileInput((v) => !v)}
+                    className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
+                    title="Create new file"
+                  >
+                    <FilePlus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => void handleSaveFile()}
+                    disabled={!activeFilePath || savingFile}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-40 text-white text-[11px] font-medium cursor-pointer transition-colors"
+                  >
+                    <Save className="w-3 h-3" />
+                    <span>{savingFile ? "Saving" : "Save"}</span>
+                  </button>
+                </>
+              )}
+              {!editorOnly && (
+                <button
+                  type="button"
+                  onClick={() => setShowFilesPanel(false)}
+                  className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
+                  title="Hide Files panel"
+                >
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           {rightTab === "localhost" ? (
@@ -1275,6 +1447,7 @@ export default function BuilderWorkspace({
 
               <div className="grid grid-cols-12 flex-1 min-h-0">
                 {/* File Tree */}
+                {showFileTree && (
                 <div className="col-span-5 border-r border-[#F3F4F6] flex flex-col min-h-0 bg-[#FAFAFB]">
                   <div className="p-2 border-b border-[#F3F4F6] relative">
                     <Search className="w-3 h-3 absolute left-4.5 top-4.5 text-[#9CA3AF]" />
@@ -1342,9 +1515,10 @@ export default function BuilderWorkspace({
                     )}
                   </div>
                 </div>
+                )}
 
                 {/* Monaco Editor Pane */}
-                <div className="col-span-7 flex flex-col min-h-0 bg-[#1e1e1e]">
+                <div className={`${showFileTree ? "col-span-7" : "col-span-12"} flex flex-col min-h-0 bg-[#1e1e1e]`}>
                   <div className="px-3 py-1.5 bg-[#111827] text-[#E5E7EB] text-[10px] font-mono flex items-center justify-between border-b border-white/10">
                     <span className="truncate">{activeFilePath || "No file selected"}</span>
                     <span className="uppercase">{currentFile?.language ?? "plaintext"}</span>
@@ -1377,6 +1551,7 @@ export default function BuilderWorkspace({
             </>
           )}
         </section>
+        )}
       </div>
     </div>
   );

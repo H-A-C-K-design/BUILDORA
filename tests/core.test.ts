@@ -219,4 +219,5 @@ export function App() {
   assert.equal(result.html.includes(`"clsx": "https://esm.sh/clsx?external=react,react-dom"`), true);
   assert.equal(/RootComponent\s*=\s*(?:[^;]*\bApp\b)/.test(result.html), true);
   assert.equal(result.html.includes("useRouter"), true);
+  assert.equal(result.html.includes("isExtensionNoise"), true);
 });
