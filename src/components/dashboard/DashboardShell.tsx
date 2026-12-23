@@ -31,6 +31,8 @@ import {
   AlertTriangle,
   Globe,
   User,
+  PanelTopClose,
+  PanelTopOpen,
 } from "lucide-react";
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 import type { SessionUser } from "@/lib/auth/session";
@@ -66,6 +68,14 @@ export default function DashboardShell({
   const [showNotifs, setShowNotifs] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [runningLocalhostCount, setRunningLocalhostCount] = useState(0);
+  const [manualTopBarHidden, setManualTopBarHidden] = useState<boolean | null>(null);
+  const [studioFullscreen, setStudioFullscreen] = useState(false);
+
+  const isBuilderRoute =
+    pathname.includes("/builder") || pathname === "/dashboard/editor";
+  const hideTopBar =
+    studioFullscreen ||
+    (manualTopBarHidden !== null ? manualTopBarHidden : isBuilderRoute);
 
   const routeMatch = pathname.match(/\/dashboard\/projects\/([^/]+)/i);
   const routeProjectId =
@@ -103,6 +113,22 @@ export default function DashboardShell({
       active = false;
     };
   }, [pathname]);
+
+  useEffect(() => {
+    const onFullscreen = (e: Event) => {
+      const active = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
+      setStudioFullscreen(active);
+    };
+    const onToggleTopbar = () => {
+      setManualTopBarHidden((prev) => !(prev !== null ? prev : isBuilderRoute));
+    };
+    window.addEventListener("buildora:studio-fullscreen", onFullscreen);
+    window.addEventListener("buildora:toggle-topbar", onToggleTopbar);
+    return () => {
+      window.removeEventListener("buildora:studio-fullscreen", onFullscreen);
+      window.removeEventListener("buildora:toggle-topbar", onToggleTopbar);
+    };
+  }, [isBuilderRoute]);
 
   const handleLogout = async () => {
     if (isFirebaseClientReady()) {
@@ -164,6 +190,7 @@ export default function DashboardShell({
   return (
     <div className="min-h-screen bg-[#F3F4F6] text-[#111827] flex">
       {/* LEFT COLLAPSIBLE LUMINOUS SIDEBAR (MATCHING REFERENCE STUDIO LAYOUT) */}
+      {!studioFullscreen && (
       <aside
         className={`${
           collapsed ? "w-[74px]" : "w-[248px]"
@@ -354,10 +381,12 @@ export default function DashboardShell({
           )}
         </div>
       </aside>
+      )}
 
       {/* MAIN STUDIO CANVAS */}
       <div className="flex-1 flex flex-col min-w-0 bg-[#FAFAFC]">
         {/* TOP NAVIGATION BAR */}
+        {!hideTopBar && (
         <header className="h-16 bg-white/90 backdrop-blur-md border-b border-[#E5E7EB] px-4 md:px-7 flex items-center justify-between gap-4 sticky top-0 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
@@ -583,11 +612,42 @@ export default function DashboardShell({
                 </div>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => setManualTopBarHidden(true)}
+              className="p-2 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer"
+              title="Hide top bar for extra space"
+              aria-label="Hide top navigation bar"
+            >
+              <PanelTopClose className="w-4 h-4" />
+            </button>
           </div>
         </header>
+        )}
+
+        {hideTopBar && !studioFullscreen && !isBuilderRoute && (
+          <button
+            type="button"
+            onClick={() => setManualTopBarHidden(false)}
+            className="fixed top-2.5 right-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white/95 backdrop-blur-sm px-3 py-1 text-[11px] font-medium text-[#374151] shadow-sm hover:text-[#111827] cursor-pointer"
+            title="Show top navigation bar"
+          >
+            <PanelTopOpen className="w-3.5 h-3.5" />
+            <span>Show Header</span>
+          </button>
+        )}
 
         {/* MAIN VIEWPORT */}
-        <main className="flex-1 p-4 md:p-6 max-w-[1640px] w-full mx-auto">
+        <main
+          className={
+            studioFullscreen
+              ? "flex-1 p-0 w-full"
+              : isBuilderRoute
+              ? "flex-1 p-2.5 md:p-3.5 max-w-[1800px] w-full mx-auto"
+              : "flex-1 p-4 md:p-6 max-w-[1640px] w-full mx-auto"
+          }
+        >
           {children}
         </main>
       </div>

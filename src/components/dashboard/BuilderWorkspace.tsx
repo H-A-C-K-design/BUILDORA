@@ -36,6 +36,7 @@ import {
   PanelRightOpen,
   Maximize2,
   Minimize2,
+  PanelTopOpen,
 } from "lucide-react";
 import { SELECTABLE_MODEL_OPTIONS } from "@/lib/ai/models";
 import { FourPointStar } from "@/components/home/RevealPrimitives";
@@ -143,6 +144,7 @@ export default function BuilderWorkspace({
   const [showChatPanel, setShowChatPanel] = useState(true);
   const [showFilesPanel, setShowFilesPanel] = useState(true);
   const [showFileTree, setShowFileTree] = useState(true);
+  const [fullWebsiteView, setFullWebsiteView] = useState(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -597,12 +599,33 @@ export default function BuilderWorkspace({
       cancelAnimationFrame(timer);
       observer.disconnect();
     };
-  }, [showChatPanel, showFilesPanel, editorOnly, hasPreviewEntry]);
+  }, [showChatPanel, showFilesPanel, fullWebsiteView, editorOnly, hasPreviewEntry]);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("buildora:studio-fullscreen", { detail: { active: fullWebsiteView } })
+    );
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent("buildora:studio-fullscreen", { detail: { active: false } })
+      );
+    };
+  }, [fullWebsiteView]);
+
+  useEffect(() => {
+    if (!fullWebsiteView) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFullWebsiteView(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [fullWebsiteView]);
 
   const targetViewportPx =
     viewport === "mobile" ? 390 : viewport === "tablet" ? 768 : 1280;
-  const availableStageW = Math.max(260, (stageSize.width || 0) - 20);
-  const availableStageH = Math.max(380, (stageSize.height || 0) - 20);
+  const stagePad = fullWebsiteView ? 0 : 20;
+  const availableStageW = Math.max(260, (stageSize.width || 0) - stagePad);
+  const availableStageH = Math.max(380, (stageSize.height || 0) - stagePad);
   const previewScale =
     stageSize.width > 0 && availableStageW < targetViewportPx
       ? Math.max(0.28, availableStageW / targetViewportPx)
@@ -624,6 +647,7 @@ export default function BuilderWorkspace({
       ? "xl:col-span-8"
       : "xl:col-span-5";
   const filesColClass = editorOnly ? "xl:col-span-12" : "xl:col-span-4";
+  const panelHeightClass = "h-[calc(100vh-5.25rem)]";
 
   const visibleCompileErrors = hasPreviewEntry
     ? compileErrors
@@ -635,97 +659,115 @@ export default function BuilderWorkspace({
     `Generate a complete, responsive interactive frontend application for "${projectName}" with entry file src/App.tsx.`;
 
   return (
-    <div className="space-y-4">
+    <div className={fullWebsiteView ? "" : "space-y-2.5"}>
       {/* Studio Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-medium text-[#6B7280]">
-            {editorOnly ? "Monaco Code Editor" : "AI Website Builder & Localhost Runner"}
-          </p>
-          <div className="flex items-center gap-2.5 mt-0.5">
-            <h1 className="text-xl font-semibold tracking-tight text-[#111827]">
-              {projectName}
-            </h1>
-            {localhostState?.running && localhostState.url && (
-              <a
-                href={localhostState.url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                {localhostState.url}
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            )}
-          </div>
+      {!fullWebsiteView && (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h1 className="text-base md:text-lg font-semibold tracking-tight text-[#111827] truncate">
+            {projectName}
+          </h1>
+          <span className="hidden sm:inline text-[11px] text-[#6B7280]">
+            · {editorOnly ? "Monaco Editor" : "AI Studio"}
+          </span>
+          {localhostState?.running && localhostState.url && (
+            <a
+              href={localhostState.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              {localhostState.url}
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event("buildora:toggle-topbar"))}
+            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1 cursor-pointer"
+            title="Show or hide top dashboard bar"
+          >
+            <PanelTopOpen className="w-3 h-3" />
+            <span>Top Bar</span>
+          </button>
           {!editorOnly && (
             <>
               <button
                 type="button"
                 onClick={() => setShowChatPanel((v) => !v)}
-                className="rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1.5 cursor-pointer"
+                className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1 cursor-pointer"
                 title={showChatPanel ? "Hide AI chat panel" : "Show AI chat panel"}
               >
                 {showChatPanel ? (
-                  <PanelLeftClose className="w-3.5 h-3.5" />
+                  <PanelLeftClose className="w-3 h-3" />
                 ) : (
-                  <PanelLeftOpen className="w-3.5 h-3.5" />
+                  <PanelLeftOpen className="w-3 h-3" />
                 )}
                 <span>{showChatPanel ? "Hide Chat" : "Show Chat"}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowFilesPanel((v) => !v)}
-                className="rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1.5 cursor-pointer"
+                className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1 cursor-pointer"
                 title={showFilesPanel ? "Hide files & code bar" : "Show files & code bar"}
               >
                 {showFilesPanel ? (
-                  <PanelRightClose className="w-3.5 h-3.5" />
+                  <PanelRightClose className="w-3 h-3" />
                 ) : (
-                  <PanelRightOpen className="w-3.5 h-3.5" />
+                  <PanelRightOpen className="w-3 h-3" />
                 )}
                 <span>{showFilesPanel ? "Hide Files" : "Show Files"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullWebsiteView(true)}
+                className="rounded-full bg-[#111827] text-white px-3 py-1 text-[11px] font-medium hover:bg-[#1F2937] inline-flex items-center gap-1 cursor-pointer"
+                title="View developed website full screen"
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span>Full Website</span>
               </button>
             </>
           )}
           <Link
             href="/dashboard/localhost"
-            className="rounded-full border border-[#E5E7EB] bg-white px-3.5 py-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1.5"
+            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1"
           >
-            <Globe className="w-3.5 h-3.5" />
+            <Globe className="w-3 h-3" />
             Localhost
           </Link>
           <Link
             href="/dashboard/database"
-            className="rounded-full border border-[#E5E7EB] bg-white px-3.5 py-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827]"
+            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827]"
           >
             Database
           </Link>
           <Link
             href="/dashboard/security"
-            className="rounded-full border border-[#E5E7EB] bg-white px-3.5 py-1.5 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1.5"
+            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1"
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3 h-3" />
             Security
           </Link>
           <Link
             href="/dashboard/deployments"
-            className="rounded-full bg-[#111827] text-white px-4 py-1.5 text-[11px] font-medium hover:bg-[#1F2937]"
+            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111827] hover:bg-[#F9FAFB]"
           >
             Deploy
           </Link>
         </div>
       </div>
+      )}
 
       {/* 3-PANEL LUMINOUS STUDIO WORKSPACE */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 min-h-[77vh]">
+      <div className={fullWebsiteView ? "" : "grid grid-cols-1 xl:grid-cols-12 gap-3"}>
         {/* LEFT PANEL — AI ARCHITECT CHAT */}
-        {!editorOnly && showChatPanel && (
-          <section className="xl:col-span-3 rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[78vh] overflow-hidden">
+        {!editorOnly && !fullWebsiteView && showChatPanel && (
+          <section className={`xl:col-span-3 rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col ${panelHeightClass} overflow-hidden`}>
             <div className="px-4 py-3 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Bot className="w-4 h-4 text-[#111827]" />
@@ -1016,9 +1058,13 @@ export default function BuilderWorkspace({
         {/* CENTER PANEL — LIVE APPLICATION PREVIEW + LOCALHOST SERVER BAR */}
         {!editorOnly && (
           <section
-            className={`${previewColClass} rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[78vh] overflow-hidden transition-all duration-200`}
+            className={
+              fullWebsiteView
+                ? "fixed inset-0 z-50 w-screen h-screen bg-white flex flex-col overflow-hidden"
+                : `${previewColClass} rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col ${panelHeightClass} overflow-hidden transition-all duration-200`
+            }
           >
-            <div className="px-3 py-2.5 border-b border-[#F3F4F6] flex items-center justify-between gap-2 bg-[#FAFAFB]">
+            <div className="px-3 py-2 border-b border-[#F3F4F6] flex items-center justify-between gap-2 bg-[#FAFAFB]">
               <div className="flex items-center gap-0.5 bg-[#F3F4F6] rounded-full p-0.5 shrink-0">
                 <button
                   onClick={() => setViewport("desktop")}
@@ -1063,34 +1109,35 @@ export default function BuilderWorkspace({
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                {!fullWebsiteView && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFilesPanel((v) => !v)}
+                    className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
+                    title={showFilesPanel ? "Hide Files panel" : "Show Files panel"}
+                  >
+                    {showFilesPanel ? (
+                      <PanelRightClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <PanelRightOpen className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setShowFilesPanel((v) => !v)}
-                  className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
-                  title={showFilesPanel ? "Hide Files panel" : "Show Files panel"}
+                  onClick={() => setFullWebsiteView((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border text-[11px] font-medium cursor-pointer ${
+                    fullWebsiteView
+                      ? "bg-[#111827] border-[#111827] text-white"
+                      : "border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827]"
+                  }`}
+                  title={fullWebsiteView ? "Exit full website view (Esc)" : "View full developed website"}
                 >
-                  {showFilesPanel ? (
-                    <PanelRightClose className="w-3.5 h-3.5" />
-                  ) : (
-                    <PanelRightOpen className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const isFull = !showChatPanel && !showFilesPanel;
-                    setShowChatPanel(isFull);
-                    setShowFilesPanel(isFull);
-                  }}
-                  className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
-                  title={
-                    !showChatPanel && !showFilesPanel
-                      ? "Restore sidebars"
-                      : "Expand preview full width"
-                  }
-                >
-                  {!showChatPanel && !showFilesPanel ? (
-                    <Minimize2 className="w-3.5 h-3.5" />
+                  {fullWebsiteView ? (
+                    <>
+                      <Minimize2 className="w-3.5 h-3.5" />
+                      <span>Exit Full View</span>
+                    </>
                   ) : (
                     <Maximize2 className="w-3.5 h-3.5" />
                   )}
@@ -1114,7 +1161,8 @@ export default function BuilderWorkspace({
             </div>
 
             {/* Dedicated Localhost Action Strip */}
-            <div className="px-3 py-2 border-b border-[#F3F4F6] bg-white flex items-center justify-between gap-2 text-[11px]">
+            {!fullWebsiteView && (
+            <div className="px-3 py-1.5 border-b border-[#F3F4F6] bg-white flex items-center justify-between gap-2 text-[11px]">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
@@ -1164,6 +1212,7 @@ export default function BuilderWorkspace({
                 </div>
               )}
             </div>
+            )}
 
             {(visibleCompileErrors.length > 0 || runtimeError) && (
               <div className="bg-rose-600 text-white px-3 py-2 text-[11px] font-mono space-y-1 max-h-28 overflow-y-auto">
@@ -1178,7 +1227,9 @@ export default function BuilderWorkspace({
 
             <div
               ref={previewStageRef}
-              className="flex-1 bg-[#F3F4F6] flex items-center justify-center overflow-hidden p-2.5"
+              className={`flex-1 bg-[#F3F4F6] flex items-center justify-center overflow-hidden ${
+                fullWebsiteView ? "p-0" : "p-2.5"
+              }`}
             >
               {!hasPreviewEntry ? (
                 <div className="w-full h-full bg-white rounded-2xl border border-[#E5E7EB] shadow-sm flex items-center justify-center p-6 text-center">
@@ -1227,7 +1278,13 @@ export default function BuilderWorkspace({
               ) : (
                 <div
                   style={{ width: scaledFrameWidth, height: `${availableStageH}px` }}
-                  className="bg-white rounded-2xl border border-[#E5E7EB] shadow-sm overflow-hidden transition-all duration-200"
+                  className={`bg-white overflow-hidden transition-all duration-200 ${
+                    fullWebsiteView
+                      ? viewport === "desktop"
+                        ? "border-0 rounded-none shadow-none"
+                        : "rounded-2xl border border-[#E5E7EB] shadow-md"
+                      : "rounded-2xl border border-[#E5E7EB] shadow-sm"
+                  }`}
                 >
                   <div
                     style={{
@@ -1253,9 +1310,9 @@ export default function BuilderWorkspace({
         )}
 
         {/* RIGHT PANEL — CODE FILES & LOCALHOST DISK FILES */}
-        {(editorOnly || showFilesPanel) && (
+        {(editorOnly || (!fullWebsiteView && showFilesPanel)) && (
         <section
-          className={`${filesColClass} rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[78vh] overflow-hidden transition-all duration-200`}
+          className={`${filesColClass} rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col ${panelHeightClass} overflow-hidden transition-all duration-200`}
         >
           <div className="px-3.5 py-2.5 border-b border-[#F3F4F6] bg-[#FAFAFB] flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
