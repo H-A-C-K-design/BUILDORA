@@ -56,6 +56,10 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
     provider: "custom",
     model: "qwen2.5-coder-7b-local",
   });
+  assert.deepEqual(normalizeModelId("buildora-web-1.5b-local"), {
+    provider: "custom",
+    model: "buildora-web-1.5b-local",
+  });
 });
 
 test("AES-256-GCM fails closed without ENCRYPTION_KEY and encrypts/decrypts with strong key", () => {

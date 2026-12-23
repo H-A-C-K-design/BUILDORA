@@ -29,6 +29,7 @@ export const ALLOWED_ANTHROPIC_MODELS = [
 ] as const;
 
 export const ALLOWED_CUSTOM_MODELS = [
+  "buildora-web-1.5b-local",
   "qwen2.5-coder-7b-local",
   "qwen2.5-coder:7b",
 ] as const;
@@ -89,6 +90,11 @@ export const SELECTABLE_MODEL_OPTIONS: ReadonlyArray<{
     id: "claude-opus-4-6",
     label: "claude-opus-4-6",
     detailedLabel: "claude-opus-4-6 (Anthropic)",
+  },
+  {
+    id: "buildora-web-1.5b-local",
+    label: "buildora-web-1.5b-local (Trained Website GPU)",
+    detailedLabel: "buildora-web-1.5b-local (Fine-Tuned Website QLoRA · Local GPU)",
   },
   {
     id: "qwen2.5-coder-7b-local",

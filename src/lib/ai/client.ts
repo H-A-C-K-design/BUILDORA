@@ -362,7 +362,10 @@ function resolveCustomEndpointConfig(requestedModel: string): {
   modelName: string;
   apiKey: string;
 } {
-  const explicitBase = process.env.CUSTOM_LLM_BASE_URL?.trim();
+  const isTrainedWeb = requestedModel === "buildora-web-1.5b-local";
+  const explicitBase = isTrainedWeb
+    ? process.env.CUSTOM_TRAINED_LLM_BASE_URL?.trim() || process.env.CUSTOM_LLM_BASE_URL?.trim()
+    : process.env.CUSTOM_LLM_BASE_URL?.trim();
   const baseUrl =
     explicitBase ||
     (process.env.VERCEL !== "1" && !process.env.AWS_LAMBDA_FUNCTION_NAME
@@ -376,7 +379,9 @@ function resolveCustomEndpointConfig(requestedModel: string): {
   }
   const cleanModel = requestedModel.startsWith("custom:")
     ? requestedModel.slice("custom:".length).trim()
-    : process.env.CUSTOM_LLM_MODEL?.trim() || "qwen2.5-coder-7b-local";
+    : isTrainedWeb
+    ? process.env.CUSTOM_TRAINED_LLM_MODEL?.trim() || "buildora-web-1.5b-local"
+    : process.env.CUSTOM_LLM_MODEL?.trim() || requestedModel || "qwen2.5-coder-7b-local";
   return {
     baseUrl: baseUrl.replace(/\/+$/, ""),
     modelName: cleanModel || "qwen2.5-coder-7b-local",

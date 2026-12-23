@@ -100,8 +100,13 @@ function findOllamaExecutable() {
   return null;
 }
 
+const useTrainedVariant =
+  process.argv.includes("--trained") || process.env.BUILDORA_LOCAL_VARIANT === "trained";
+
 function resolveHostPort() {
-  const envUrl = process.env.CUSTOM_LLM_BASE_URL;
+  const envUrl = useTrainedVariant
+    ? process.env.CUSTOM_TRAINED_LLM_BASE_URL || process.env.CUSTOM_LLM_BASE_URL
+    : process.env.CUSTOM_LLM_BASE_URL;
   if (envUrl) {
     try {
       const parsed = new URL(envUrl);
@@ -118,13 +123,20 @@ function resolveHostPort() {
   };
 }
 
+const defaultBaseGguf = path.join(
+  modelsRoot,
+  "Qwen2.5-Coder-7B-Instruct-GGUF",
+  "qwen2.5-coder-7b-instruct-q4_k_m.gguf"
+);
+const defaultTrainedGguf = path.join(
+  modelsRoot,
+  "buildora-web-1.5b",
+  "buildora-web-1.5b-q8_0.gguf"
+);
+
 const ggufPath =
   process.env.BUILDORA_LOCAL_GGUF ||
-  path.join(
-    modelsRoot,
-    "Qwen2.5-Coder-7B-Instruct-GGUF",
-    "qwen2.5-coder-7b-instruct-q4_k_m.gguf"
-  );
+  (useTrainedVariant ? defaultTrainedGguf : defaultBaseGguf);
 
 if (!fs.existsSync(ggufPath)) {
   console.error(`[local-llm] GGUF model not found at ${ggufPath}`);
@@ -144,7 +156,9 @@ if (
 }
 
 const { host, port } = resolveHostPort();
-const alias = process.env.CUSTOM_LLM_MODEL || "qwen2.5-coder-7b-local";
+const alias = useTrainedVariant
+  ? process.env.CUSTOM_TRAINED_LLM_MODEL || "buildora-web-1.5b-local"
+  : process.env.CUSTOM_LLM_MODEL || "qwen2.5-coder-7b-local";
 const ctxSize = process.env.LOCAL_LLM_CTX || "8192";
 const gpuLayers = process.env.LOCAL_LLM_NGL || "all";
 
