@@ -1,0 +1,230 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+export class LocalLlmRuntimeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LocalLlmRuntimeError";
+  }
+}
+
+interface LocalLlmStateFile {
+  pid?: number;
+  wrapperPid?: number;
+  host?: string;
+  port?: string;
+  model?: string;
+  variant?: string;
+}
+
+declare global {
+  var __buildoraLocalLlmChild: ChildProcess | undefined;
+  var __buildoraLocalLlmBootPromise: Promise<void> | undefined;
+}
+
+export function isServerlessRuntime(): boolean {
+  return process.env.VERCEL === "1" || Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
+export function isLoopbackUrl(urlStr: string): boolean {
+  try {
+    const parsed = new URL(urlStr);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "127.0.0.1" ||
+      host === "localhost" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      host === "0.0.0.0"
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function probeLocalModelsEndpoint(
+  baseUrl: string
+): Promise<{ reachable: boolean; loadedIds: string[] }> {
+  try {
+    const res = await fetch(`${baseUrl}/models`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!res.ok) return { reachable: false, loadedIds: [] };
+    const json = (await res.json()) as {
+      data?: Array<{ id?: string }>;
+      models?: Array<{ model?: string; name?: string }>;
+    };
+    const ids = [
+      ...(json.data ?? []).map((m) => m.id || ""),
+      ...(json.models ?? []).map((m) => m.model || m.name || ""),
+    ].filter(Boolean);
+    return { reachable: true, loadedIds: ids };
+  } catch {
+    return { reachable: false, loadedIds: [] };
+  }
+}
+
+function tryKillTrackedLocalLlm(): void {
+  const child = globalThis.__buildoraLocalLlmChild;
+  if (child && !child.killed) {
+    try {
+      child.kill();
+    } catch {
+      // ignore
+    }
+    globalThis.__buildoraLocalLlmChild = undefined;
+  }
+
+  const statePath = path.join(process.cwd(), ".buildora-models", ".local-llm-state.json");
+  if (!fs.existsSync(statePath)) return;
+  try {
+    const state = JSON.parse(fs.readFileSync(statePath, "utf8")) as LocalLlmStateFile;
+    for (const pid of [state.pid, state.wrapperPid]) {
+      if (typeof pid === "number" && pid > 0) {
+        try {
+          process.kill(pid);
+        } catch {
+          // Process may have already exited
+        }
+      }
+    }
+    fs.unlinkSync(statePath);
+  } catch {
+    // ignore stale state errors
+  }
+}
+
+async function waitForPortCleared(baseUrl: string, timeoutMs = 4000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const probe = await probeLocalModelsEndpoint(baseUrl);
+    if (!probe.reachable) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+export async function ensureLocalCustomLlmReady(opts: {
+  baseUrl: string;
+  requestedModel: string;
+  modelName: string;
+  signal?: AbortSignal;
+}): Promise<void> {
+  if (isServerlessRuntime()) {
+    if (isLoopbackUrl(opts.baseUrl)) {
+      throw new LocalLlmRuntimeError(
+        `Local GPU models (${opts.baseUrl}) run on your PC via http://localhost:3000 and cannot be reached from Vercel cloud. Open http://localhost:3000 for local GPU builds, or configure CUSTOM_LLM_BASE_URL to a public HTTPS URL.`
+      );
+    }
+    return;
+  }
+
+  if (!isLoopbackUrl(opts.baseUrl)) {
+    return;
+  }
+
+  const wantTrained =
+    opts.requestedModel === "buildora-web-1.5b-local" ||
+    opts.modelName === "buildora-web-1.5b-local";
+  const targetAlias = wantTrained ? "buildora-web-1.5b-local" : "qwen2.5-coder-7b-local";
+
+  const quickProbe = await probeLocalModelsEndpoint(opts.baseUrl);
+  if (quickProbe.reachable && quickProbe.loadedIds.includes(targetAlias)) {
+    return;
+  }
+
+  if (globalThis.__buildoraLocalLlmBootPromise) {
+    await globalThis.__buildoraLocalLlmBootPromise;
+    const afterWait = await probeLocalModelsEndpoint(opts.baseUrl);
+    if (afterWait.reachable && afterWait.loadedIds.includes(targetAlias)) {
+      return;
+    }
+  }
+
+  const bootTask = (async () => {
+    const probe = await probeLocalModelsEndpoint(opts.baseUrl);
+    if (probe.reachable) {
+      if (probe.loadedIds.includes(targetAlias)) {
+        return;
+      }
+      // If a Buildora-tracked local LLM server is serving the other variant, hot-swap it
+      const statePath = path.join(process.cwd(), ".buildora-models", ".local-llm-state.json");
+      const canHotSwap =
+        Boolean(globalThis.__buildoraLocalLlmChild) || fs.existsSync(statePath);
+      if (!canHotSwap) {
+        // Externally managed server (e.g. Ollama / manual LM Studio) - keep using it cleanly
+        return;
+      }
+      tryKillTrackedLocalLlm();
+      await waitForPortCleared(opts.baseUrl, 4500);
+    }
+
+    const rootDir = process.cwd();
+    const launcherScript = path.join(rootDir, "scripts", "start-local-llm.mjs");
+    const targetGguf = wantTrained
+      ? path.join(rootDir, ".buildora-models", "buildora-web-1.5b", "buildora-web-1.5b-q8_0.gguf")
+      : path.join(
+          rootDir,
+          ".buildora-models",
+          "Qwen2.5-Coder-7B-Instruct-GGUF",
+          "qwen2.5-coder-7b-instruct-q4_k_m.gguf"
+        );
+
+    if (!fs.existsSync(launcherScript) || !fs.existsSync(targetGguf)) {
+      throw new LocalLlmRuntimeError(
+        `Local GPU model file not found for ${targetAlias} (${targetGguf}). Run 'npm run ${
+          wantTrained ? "local-llm:trained" : "local-llm"
+        }' or switch to a cloud model.`
+      );
+    }
+
+    const parsedUrl = new URL(opts.baseUrl);
+    const args = wantTrained ? [launcherScript, "--trained"] : [launcherScript];
+    const child = spawn(process.execPath, args, {
+      cwd: rootDir,
+      env: {
+        ...process.env,
+        LOCAL_LLM_HOST: parsedUrl.hostname,
+        LOCAL_LLM_PORT: parsedUrl.port || "8090",
+      },
+      stdio: "ignore",
+      windowsHide: true,
+      detached: true,
+    });
+    child.unref();
+    globalThis.__buildoraLocalLlmChild = child;
+
+    const deadline = Date.now() + 45_000;
+    while (Date.now() < deadline) {
+      if (opts.signal?.aborted) {
+        throw new Error("ABORTED_BY_USER");
+      }
+      const ready = await probeLocalModelsEndpoint(opts.baseUrl);
+      if (ready.reachable) {
+        return;
+      }
+      if (child.exitCode !== null) {
+        throw new LocalLlmRuntimeError(
+          `Local GPU launcher exited unexpectedly (code ${child.exitCode}) while starting ${targetAlias}.`
+        );
+      }
+      await new Promise((r) => setTimeout(r, 450));
+    }
+
+    throw new LocalLlmRuntimeError(
+      `Timed out waiting for local GPU model ${targetAlias} at ${opts.baseUrl}. Run 'npm run ${
+        wantTrained ? "local-llm:trained" : "local-llm"
+      }' manually and retry.`
+    );
+  })();
+
+  globalThis.__buildoraLocalLlmBootPromise = bootTask;
+  try {
+    await bootTask;
+  } finally {
+    if (globalThis.__buildoraLocalLlmBootPromise === bootTask) {
+      globalThis.__buildoraLocalLlmBootPromise = undefined;
+    }
+  }
+}

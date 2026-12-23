@@ -201,14 +201,49 @@ if (llamaServerExe) {
     `[local-llm] Starting ${llamaServerExe} on http://${host}:${port}/v1 (model=${alias}, device=${selectedDevice ?? "auto"}, ngl=${gpuLayers}, ctx=${ctxSize})`
   );
 
+  const statePath = path.join(modelsRoot, ".local-llm-state.json");
   const child = spawn(llamaServerExe, args, {
     cwd: path.dirname(llamaServerExe),
     stdio: "inherit",
     windowsHide: true,
   });
 
+  if (child.pid) {
+    try {
+      fs.writeFileSync(
+        statePath,
+        JSON.stringify({
+          pid: child.pid,
+          wrapperPid: process.pid,
+          host,
+          port,
+          model: alias,
+          variant: useTrainedVariant ? "trained" : "base",
+          startedAt: new Date().toISOString(),
+        }),
+        "utf8"
+      );
+    } catch {
+      // Non-fatal state write
+    }
+  }
+
+  const cleanupState = () => {
+    try {
+      if (fs.existsSync(statePath)) {
+        const cur = JSON.parse(fs.readFileSync(statePath, "utf8"));
+        if (cur?.pid === child.pid) {
+          fs.unlinkSync(statePath);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   for (const sig of ["SIGINT", "SIGTERM"]) {
     process.on(sig, () => {
+      cleanupState();
       if (!child.killed) {
         child.kill(sig);
       }
@@ -216,6 +251,7 @@ if (llamaServerExe) {
   }
 
   child.on("exit", (code, signal) => {
+    cleanupState();
     if (signal) {
       process.kill(process.pid, signal);
       return;

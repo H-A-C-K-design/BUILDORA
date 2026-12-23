@@ -10,6 +10,10 @@ import {
   buildFailoverCandidateList,
   normalizeModelId,
 } from "@/lib/ai/models";
+import {
+  ensureLocalCustomLlmReady,
+  LocalLlmRuntimeError,
+} from "@/lib/ai/local-runtime";
 
 export {
   ALLOWED_GEMINI_MODELS,
@@ -389,15 +393,30 @@ function resolveCustomEndpointConfig(requestedModel: string): {
   };
 }
 
-async function invokeCustomOnce(opts: {
-  model: string;
+async function callCustomChatEndpoint(opts: {
+  requestedModel: string;
   systemInstruction: string;
   prompt: string;
   attachments?: MultimodalAttachment[];
   jsonSchema?: Record<string, unknown>;
+  stream: boolean;
   signal?: AbortSignal;
-}): Promise<ModelTextResult> {
-  const cfg = resolveCustomEndpointConfig(opts.model);
+}): Promise<{ res: Response; cfg: { baseUrl: string; modelName: string; apiKey: string } }> {
+  const cfg = resolveCustomEndpointConfig(opts.requestedModel);
+  try {
+    await ensureLocalCustomLlmReady({
+      baseUrl: cfg.baseUrl,
+      requestedModel: opts.requestedModel,
+      modelName: cfg.modelName,
+      signal: opts.signal,
+    });
+  } catch (err) {
+    if (err instanceof LocalLlmRuntimeError) {
+      throw new AiConfigurationError(err.message, "custom");
+    }
+    throw err;
+  }
+
   const textParts: string[] = [opts.prompt];
   for (const att of opts.attachments ?? []) {
     if (att.textContent) {
@@ -409,6 +428,7 @@ async function invokeCustomOnce(opts: {
   try {
     res = await fetch(`${cfg.baseUrl}/chat/completions`, {
       method: "POST",
+      cache: "no-store",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${cfg.apiKey}`,
@@ -426,6 +446,7 @@ async function invokeCustomOnce(opts: {
         ],
         temperature: 0.2,
         max_tokens: 8192,
+        ...(opts.stream ? { stream: true } : {}),
       }),
       signal: opts.signal,
     });
@@ -437,9 +458,30 @@ async function invokeCustomOnce(opts: {
   }
 
   if (!res.ok) {
-    const errText = await res.text();
+    const errText = await res.text().catch(() => "");
     throw new Error(`Custom LLM error (${res.status}): ${errText.slice(0, 200)}`);
   }
+
+  return { res, cfg };
+}
+
+async function invokeCustomOnce(opts: {
+  model: string;
+  systemInstruction: string;
+  prompt: string;
+  attachments?: MultimodalAttachment[];
+  jsonSchema?: Record<string, unknown>;
+  signal?: AbortSignal;
+}): Promise<ModelTextResult> {
+  const { res } = await callCustomChatEndpoint({
+    requestedModel: opts.model,
+    systemInstruction: opts.systemInstruction,
+    prompt: opts.prompt,
+    attachments: opts.attachments,
+    jsonSchema: opts.jsonSchema,
+    stream: false,
+    signal: opts.signal,
+  });
 
   const json = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
@@ -680,42 +722,16 @@ export async function* streamTextModel(opts: {
     if (provider === "custom") {
       let fullText = "";
       try {
-        const cfg = resolveCustomEndpointConfig(model);
-        const textParts: string[] = [opts.prompt];
-        for (const att of opts.attachments ?? []) {
-          if (att.textContent) {
-            textParts.push(`\n--- Attached file (${att.name}) ---\n${att.textContent}\n`);
-          }
-        }
-        let res: Response;
-        try {
-          res = await fetch(`${cfg.baseUrl}/chat/completions`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${cfg.apiKey}`,
-            },
-            body: JSON.stringify({
-              model: cfg.modelName,
-              messages: [
-                { role: "system", content: opts.systemInstruction },
-                { role: "user", content: textParts.join("\n") },
-              ],
-              temperature: 0.2,
-              max_tokens: 8192,
-              stream: true,
-            }),
-            signal: opts.signal,
-          });
-        } catch (err) {
-          throw new AiConfigurationError(
-            `Local model server unreachable at ${cfg.baseUrl} (${err instanceof Error ? err.message : "offline"}).`,
-            "custom"
-          );
-        }
-        if (!res.ok || !res.body) {
-          const errText = await res.text().catch(() => "");
-          throw new Error(`Custom LLM error (${res.status}): ${errText.slice(0, 200)}`);
+        const { res } = await callCustomChatEndpoint({
+          requestedModel: model,
+          systemInstruction: opts.systemInstruction,
+          prompt: opts.prompt,
+          attachments: opts.attachments,
+          stream: true,
+          signal: opts.signal,
+        });
+        if (!res.body) {
+          throw new Error("Custom LLM stream returned empty body.");
         }
 
         const reader = res.body.getReader();

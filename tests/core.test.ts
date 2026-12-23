@@ -5,6 +5,7 @@ import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/s
 import { bundleProjectPreview } from "../src/lib/preview/bundler.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
 import { normalizeModelId, buildFailoverCandidateList } from "../src/lib/ai/models.ts";
+import { ensureLocalCustomLlmReady, isLoopbackUrl, LocalLlmRuntimeError } from "../src/lib/ai/local-runtime.ts";
 import {
   sanitizeDownloadFilename,
   sanitizeRelativeProjectPath,
@@ -60,6 +61,26 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
     provider: "custom",
     model: "buildora-web-1.5b-local",
   });
+  assert.equal(isLoopbackUrl("http://127.0.0.1:8090/v1"), true);
+  assert.equal(isLoopbackUrl("http://localhost:8090/v1"), true);
+  assert.equal(isLoopbackUrl("https://llm.example.com/v1"), false);
+});
+
+test("Serverless guardrail blocks loopback custom LLM URLs explicitly", async () => {
+  const prevVercel = process.env.VERCEL;
+  process.env.VERCEL = "1";
+  await assert.rejects(
+    () =>
+      ensureLocalCustomLlmReady({
+        baseUrl: "http://127.0.0.1:8090/v1",
+        requestedModel: "qwen2.5-coder-7b-local",
+        modelName: "qwen2.5-coder-7b-local",
+      }),
+    (err: unknown) =>
+      err instanceof LocalLlmRuntimeError && err.message.includes("cannot be reached from Vercel")
+  );
+  if (prevVercel !== undefined) process.env.VERCEL = prevVercel;
+  else delete process.env.VERCEL;
 });
 
 test("AES-256-GCM fails closed without ENCRYPTION_KEY and encrypts/decrypts with strong key", () => {
