@@ -42,6 +42,7 @@ export interface GeneratedFileChange {
 export interface AgentStreamEvent {
   type:
     | "agent.status"
+    | "model.switched"
     | "plan.ready"
     | "token"
     | "file.updated"
@@ -220,6 +221,23 @@ ${existingFilesContext}`,
       finalModelUsed = plannerResp.modelUsed;
       plan = extractJsonObject(plannerResp.text);
 
+      if (plannerResp.switchedFrom) {
+        await db
+          .collection("projects")
+          .doc(opts.projectId)
+          .update({ preferred_model: plannerResp.modelUsed, updated_at: nowIso() })
+          .catch(() => {});
+        yield {
+          type: "model.switched",
+          data: {
+            from: plannerResp.switchedFrom,
+            to: plannerResp.modelUsed,
+            reason: plannerResp.switchReason ?? "Primary model failed; auto-switched.",
+            agent: "Planner",
+          },
+        };
+      }
+
       await recordAiUsage({
         userId: opts.userId,
         projectId: opts.projectId,
@@ -336,6 +354,23 @@ ${
       activeModel = dbResp.modelUsed;
       finalModelUsed = dbResp.modelUsed;
       const dbJson = extractJsonObject(dbResp.text);
+
+      if (dbResp.switchedFrom) {
+        await db
+          .collection("projects")
+          .doc(opts.projectId)
+          .update({ preferred_model: dbResp.modelUsed, updated_at: nowIso() })
+          .catch(() => {});
+        yield {
+          type: "model.switched",
+          data: {
+            from: dbResp.switchedFrom,
+            to: dbResp.modelUsed,
+            reason: dbResp.switchReason ?? "Primary model failed; auto-switched.",
+            agent: "Database",
+          },
+        };
+      }
       generatedSchemaText = String(dbJson.migrationSql ?? "");
 
       if (generatedSchemaText.trim()) {
@@ -624,6 +659,23 @@ ${existingFilesContext}`;
           activeModel = chunk.modelUsed;
           finalModelUsed = chunk.modelUsed;
           totalTokensUsed += chunk.totalTokens;
+
+          if (chunk.switchedFrom) {
+            await db
+              .collection("projects")
+              .doc(opts.projectId)
+              .update({ preferred_model: chunk.modelUsed, updated_at: nowIso() })
+              .catch(() => {});
+            yield {
+              type: "model.switched",
+              data: {
+                from: chunk.switchedFrom,
+                to: chunk.modelUsed,
+                reason: chunk.switchReason ?? "Primary model failed; auto-switched.",
+                agent: activeAgent,
+              },
+            };
+          }
 
           await recordAiUsage({
             userId: opts.userId,

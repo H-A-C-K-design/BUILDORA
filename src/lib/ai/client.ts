@@ -6,6 +6,7 @@ import {
   ALLOWED_GEMINI_MODELS,
   ALLOWED_OPENAI_MODELS,
   ALLOWED_ANTHROPIC_MODELS,
+  buildFailoverCandidateList,
   normalizeModelId,
 } from "@/lib/ai/models";
 
@@ -13,6 +14,7 @@ export {
   ALLOWED_GEMINI_MODELS,
   ALLOWED_OPENAI_MODELS,
   ALLOWED_ANTHROPIC_MODELS,
+  buildFailoverCandidateList,
   normalizeModelId,
 };
 
@@ -66,7 +68,16 @@ export interface MultimodalAttachment {
   base64Data?: string;
 }
 
-const GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+export interface ModelTextResult {
+  text: string;
+  interactionId: string | null;
+  modelUsed: string;
+  totalTokens: number;
+  promptTokens: number;
+  completionTokens: number;
+  switchedFrom?: string;
+  switchReason?: string;
+}
 
 function buildGeminiInteractionPayload(opts: {
   model: string;
@@ -121,19 +132,6 @@ function buildGeminiInteractionPayload(opts: {
   return payload;
 }
 
-function isGeminiCapacityError(err: unknown): boolean {
-  const status = (err as { status?: number })?.status;
-  if (status === 429 || status === 503) return true;
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  return (
-    msg.includes("503 ") ||
-    msg.includes("429 ") ||
-    msg.includes("high demand") ||
-    msg.includes("Rate limit exceeded") ||
-    msg.includes("RESOURCE_EXHAUSTED")
-  );
-}
-
 function isRetryableInteractionError(err: unknown): boolean {
   const status = (err as { status?: number })?.status;
   if (status === 400 || status === 404) return true;
@@ -141,193 +139,236 @@ function isRetryableInteractionError(err: unknown): boolean {
   return /previous_interaction_id|interaction.*not found|invalid.*interaction/i.test(msg);
 }
 
-export async function runTextModel(opts: {
+function isAccountWideFailure(err: unknown): boolean {
+  if (err instanceof AiConfigurationError) return true;
+  const status = (err as { status?: number })?.status;
+  if (status === 401 || status === 402 || status === 403) return true;
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /credit_balance_exhausted|insufficient_quota|no credits remaining|credit balance is too low|not configured|api[_ ]?key.*invalid|unauthorized|\b(401|402|403)\b/i.test(
+    msg
+  );
+}
+
+function summarizeProviderError(model: string, err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err ?? "Model error");
+  if (/credit_balance_exhausted|insufficient_quota|no credits/i.test(msg)) {
+    return `${model}: credits exhausted`;
+  }
+  if (/credit balance is too low/i.test(msg)) {
+    return `${model}: credit balance too low`;
+  }
+  if (/not configured/i.test(msg)) {
+    return `${model}: API key not configured`;
+  }
+  if (/503|high demand/i.test(msg)) {
+    return `${model}: high demand (503)`;
+  }
+  if (/429|rate limit|RESOURCE_EXHAUSTED/i.test(msg)) {
+    return `${model}: rate/quota limited (429)`;
+  }
+  if (/401|403|unauthorized/i.test(msg)) {
+    return `${model}: unauthorized key`;
+  }
+  return `${model}: ${msg.replace(/\s+/g, " ").slice(0, 90)}`;
+}
+
+async function invokeAnthropicOnce(opts: {
   userId: string;
-  requestedModel?: string | null;
+  model: string;
+  systemInstruction: string;
+  prompt: string;
+  attachments?: MultimodalAttachment[];
+  jsonSchema?: Record<string, unknown>;
+  signal?: AbortSignal;
+}): Promise<ModelTextResult> {
+  const apiKey = await resolveUserProviderKey(opts.userId, "anthropic");
+  if (!apiKey) {
+    throw new AiConfigurationError(
+      "ANTHROPIC_API_KEY is not configured in .env.local or Integrations.",
+      "anthropic"
+    );
+  }
+
+  const contentBlocks: Array<Record<string, unknown>> = [{ type: "text", text: opts.prompt }];
+  for (const att of opts.attachments ?? []) {
+    if (att.textContent) {
+      contentBlocks.push({
+        type: "text",
+        text: `\n--- Attached file: ${att.name} ---\n${att.textContent}\n`,
+      });
+    } else if (att.base64Data && att.mimeType.startsWith("image/")) {
+      contentBlocks.push({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: att.mimeType,
+          data: att.base64Data,
+        },
+      });
+    }
+  }
+
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model: opts.model,
+      max_tokens: 8192,
+      system: opts.systemInstruction + (opts.jsonSchema ? "\nReturn ONLY strict valid JSON." : ""),
+      messages: [{ role: "user", content: contentBlocks }],
+    }),
+    signal: opts.signal,
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    if (
+      res.status === 401 ||
+      res.status === 402 ||
+      res.status === 403 ||
+      (res.status === 400 && /credit balance|billing|insufficient|api[_ ]?key/i.test(errText))
+    ) {
+      throw new AiConfigurationError(
+        `Anthropic API cannot serve this request (${res.status}): credit balance exhausted or invalid key.`,
+        "anthropic"
+      );
+    }
+    throw new Error(`Anthropic API error (${res.status}): ${errText.slice(0, 220)}`);
+  }
+
+  const json = (await res.json()) as {
+    content?: Array<{ type: string; text?: string }>;
+    usage?: { input_tokens?: number; output_tokens?: number };
+  };
+  const outText = (json.content ?? [])
+    .filter((b) => b.type === "text" && b.text)
+    .map((b) => b.text)
+    .join("");
+  const promptTokens = json.usage?.input_tokens ?? 0;
+  const completionTokens = json.usage?.output_tokens ?? 0;
+
+  return {
+    text: outText,
+    interactionId: null,
+    modelUsed: opts.model,
+    promptTokens,
+    completionTokens,
+    totalTokens: promptTokens + completionTokens,
+  };
+}
+
+async function invokeOpenAiOnce(opts: {
+  userId: string;
+  model: string;
+  systemInstruction: string;
+  prompt: string;
+  attachments?: MultimodalAttachment[];
+  jsonSchema?: Record<string, unknown>;
+  signal?: AbortSignal;
+}): Promise<ModelTextResult> {
+  const apiKey = await resolveUserProviderKey(opts.userId, "openai");
+  if (!apiKey) {
+    throw new AiConfigurationError(
+      "OPENAI_API_KEY is not configured in .env.local or Integrations.",
+      "openai"
+    );
+  }
+
+  const userContent: Array<Record<string, unknown>> = [{ type: "text", text: opts.prompt }];
+  for (const att of opts.attachments ?? []) {
+    if (att.textContent) {
+      userContent.push({
+        type: "text",
+        text: `\n--- Attached file: ${att.name} ---\n${att.textContent}\n`,
+      });
+    } else if (att.base64Data && att.mimeType.startsWith("image/")) {
+      userContent.push({
+        type: "image_url",
+        image_url: { url: `data:${att.mimeType};base64,${att.base64Data}` },
+      });
+    }
+  }
+
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: opts.model,
+      messages: [
+        { role: "system", content: opts.systemInstruction },
+        { role: "user", content: userContent },
+      ],
+      ...(opts.jsonSchema ? { response_format: { type: "json_object" } } : {}),
+    }),
+    signal: opts.signal,
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    if (
+      res.status === 401 ||
+      res.status === 402 ||
+      res.status === 403 ||
+      res.status === 429 ||
+      /insufficient_quota|credit_balance_exhausted|no credits remaining|billing/i.test(errText)
+    ) {
+      throw new AiConfigurationError(
+        `OpenAI API quota/credits exhausted (${res.status}).`,
+        "openai"
+      );
+    }
+    throw new Error(`OpenAI API error (${res.status}): ${errText.slice(0, 220)}`);
+  }
+
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  };
+  return {
+    text: json.choices?.[0]?.message?.content ?? "",
+    interactionId: null,
+    modelUsed: opts.model,
+    promptTokens: json.usage?.prompt_tokens ?? 0,
+    completionTokens: json.usage?.completion_tokens ?? 0,
+    totalTokens: json.usage?.total_tokens ?? 0,
+  };
+}
+
+async function invokeGeminiOnce(opts: {
+  userId: string;
+  model: string;
   systemInstruction: string;
   prompt: string;
   attachments?: MultimodalAttachment[];
   previousInteractionId?: string | null;
   jsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
-}): Promise<{
-  text: string;
-  interactionId: string | null;
-  modelUsed: string;
-  totalTokens: number;
-  promptTokens: number;
-  completionTokens: number;
-}> {
-  const { provider, model } = normalizeModelId(opts.requestedModel);
-
-  if (provider === "anthropic") {
-    const apiKey = await resolveUserProviderKey(opts.userId, "anthropic");
-    if (!apiKey) {
-      throw new AiConfigurationError(
-        "ANTHROPIC_API_KEY is not configured in .env.local or Integrations.",
-        "anthropic"
-      );
-    }
-
-    const contentBlocks: Array<Record<string, unknown>> = [{ type: "text", text: opts.prompt }];
-    for (const att of opts.attachments ?? []) {
-      if (att.textContent) {
-        contentBlocks.push({
-          type: "text",
-          text: `\n--- Attached file: ${att.name} ---\n${att.textContent}\n`,
-        });
-      } else if (att.base64Data && att.mimeType.startsWith("image/")) {
-        contentBlocks.push({
-          type: "image",
-          source: {
-            type: "base64",
-            media_type: att.mimeType,
-            data: att.base64Data,
-          },
-        });
-      }
-    }
-
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 8192,
-        system: opts.systemInstruction + (opts.jsonSchema ? "\nReturn ONLY strict valid JSON." : ""),
-        messages: [{ role: "user", content: contentBlocks }],
-      }),
-      signal: opts.signal,
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      if (
-        res.status === 401 ||
-        res.status === 402 ||
-        res.status === 403 ||
-        (res.status === 400 && /credit balance|billing|insufficient|api[_ ]?key/i.test(errText))
-      ) {
-        throw new AiConfigurationError(
-          `Anthropic API cannot serve this request (${res.status}): credit balance exhausted or invalid key. Switch to Gemini 3.5 Flash Lite or update your Anthropic key in Integrations.`,
-          "anthropic"
-        );
-      }
-      throw new Error(`Anthropic API error (${res.status}): ${errText.slice(0, 220)}`);
-    }
-
-    const json = (await res.json()) as {
-      content?: Array<{ type: string; text?: string }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-    const outText = (json.content ?? [])
-      .filter((b) => b.type === "text" && b.text)
-      .map((b) => b.text)
-      .join("");
-    const promptTokens = json.usage?.input_tokens ?? 0;
-    const completionTokens = json.usage?.output_tokens ?? 0;
-
-    return {
-      text: outText,
-      interactionId: null,
-      modelUsed: model,
-      promptTokens,
-      completionTokens,
-      totalTokens: promptTokens + completionTokens,
-    };
-  }
-
-  if (provider === "openai") {
-    const apiKey = await resolveUserProviderKey(opts.userId, "openai");
-    if (!apiKey) {
-      throw new AiConfigurationError(
-        "OPENAI_API_KEY is not configured in .env.local or Integrations.",
-        "openai"
-      );
-    }
-
-    const userContent: Array<Record<string, unknown>> = [{ type: "text", text: opts.prompt }];
-    for (const att of opts.attachments ?? []) {
-      if (att.textContent) {
-        userContent.push({
-          type: "text",
-          text: `\n--- Attached file: ${att.name} ---\n${att.textContent}\n`,
-        });
-      } else if (att.base64Data && att.mimeType.startsWith("image/")) {
-        userContent.push({
-          type: "image_url",
-          image_url: { url: `data:${att.mimeType};base64,${att.base64Data}` },
-        });
-      }
-    }
-
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: opts.systemInstruction },
-          { role: "user", content: userContent },
-        ],
-        ...(opts.jsonSchema ? { response_format: { type: "json_object" } } : {}),
-      }),
-      signal: opts.signal,
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      if (
-        res.status === 401 ||
-        res.status === 402 ||
-        res.status === 403 ||
-        res.status === 429 ||
-        /insufficient_quota|credit_balance_exhausted|no credits remaining|billing/i.test(errText)
-      ) {
-        throw new AiConfigurationError(
-          `OpenAI API quota/credits exhausted (${res.status}). Switch to Gemini 3.5 Flash Lite or add OpenAI billing credits / key in Integrations.`,
-          "openai"
-        );
-      }
-      throw new Error(`OpenAI API error (${res.status}): ${errText.slice(0, 220)}`);
-    }
-
-    const json = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
-    };
-    return {
-      text: json.choices?.[0]?.message?.content ?? "",
-      interactionId: null,
-      modelUsed: model,
-      promptTokens: json.usage?.prompt_tokens ?? 0,
-      completionTokens: json.usage?.completion_tokens ?? 0,
-      totalTokens: json.usage?.total_tokens ?? 0,
-    };
-  }
-
+}): Promise<ModelTextResult> {
   const apiKey = await resolveUserProviderKey(opts.userId, "gemini");
   if (!apiKey) {
     throw new AiConfigurationError(
-      "GEMINI_API_KEY is not configured. Add GEMINI_API_KEY to .env.local or configure Gemini in Dashboard → Integrations.",
+      "GEMINI_API_KEY is not configured. Add GEMINI_API_KEY to .env.local or configure Gemini in Dashboard -> Integrations.",
       "gemini"
     );
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  let activeModel = model;
+  const reqOpts: Parameters<typeof ai.interactions.create>[1] = {
+    retries: { strategy: "none" },
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  };
   let interaction: Awaited<ReturnType<typeof ai.interactions.create>>;
 
   try {
     const payload = buildGeminiInteractionPayload({
-      model: activeModel,
+      model: opts.model,
       systemInstruction: opts.systemInstruction,
       prompt: opts.prompt,
       attachments: opts.attachments,
@@ -335,34 +376,13 @@ export async function runTextModel(opts: {
       jsonSchema: opts.jsonSchema,
     });
     interaction = await ai.interactions.create(
-      payload as Parameters<typeof ai.interactions.create>[0]
+      payload as Parameters<typeof ai.interactions.create>[0],
+      reqOpts
     );
   } catch (err) {
-    if (
-      !opts.signal?.aborted &&
-      activeModel !== GEMINI_FALLBACK_MODEL &&
-      (isGeminiCapacityError(err) || (Boolean(opts.previousInteractionId) && isRetryableInteractionError(err)))
-    ) {
-      activeModel = GEMINI_FALLBACK_MODEL;
-      const fallbackPayload = buildGeminiInteractionPayload({
-        model: activeModel,
-        systemInstruction: opts.systemInstruction,
-        prompt: opts.prompt,
-        attachments: opts.attachments,
-        // Drop previousInteractionId when switching models or recovering stale interactions.
-        previousInteractionId: null,
-        jsonSchema: opts.jsonSchema,
-      });
-      interaction = await ai.interactions.create(
-        fallbackPayload as Parameters<typeof ai.interactions.create>[0]
-      );
-    } else if (
-      !opts.signal?.aborted &&
-      opts.previousInteractionId &&
-      isRetryableInteractionError(err)
-    ) {
+    if (opts.previousInteractionId && isRetryableInteractionError(err)) {
       const retryPayload = buildGeminiInteractionPayload({
-        model: activeModel,
+        model: opts.model,
         systemInstruction: opts.systemInstruction,
         prompt: opts.prompt,
         attachments: opts.attachments,
@@ -370,7 +390,8 @@ export async function runTextModel(opts: {
         jsonSchema: opts.jsonSchema,
       });
       interaction = await ai.interactions.create(
-        retryPayload as Parameters<typeof ai.interactions.create>[0]
+        retryPayload as Parameters<typeof ai.interactions.create>[0],
+        reqOpts
       );
     } else {
       throw err;
@@ -388,11 +409,96 @@ export async function runTextModel(opts: {
   return {
     text: (interaction as unknown as { output_text?: string | null }).output_text ?? "",
     interactionId: (interaction as unknown as { id?: string }).id ?? null,
-    modelUsed: activeModel,
+    modelUsed: opts.model,
     promptTokens: usage?.total_input_tokens ?? 0,
     completionTokens: usage?.total_output_tokens ?? 0,
     totalTokens: usage?.total_tokens ?? 0,
   };
+}
+
+export async function runTextModel(opts: {
+  userId: string;
+  requestedModel?: string | null;
+  systemInstruction: string;
+  prompt: string;
+  attachments?: MultimodalAttachment[];
+  previousInteractionId?: string | null;
+  jsonSchema?: Record<string, unknown>;
+  signal?: AbortSignal;
+}): Promise<ModelTextResult> {
+  const { provider: initialProvider, model: initialModel } = normalizeModelId(
+    opts.requestedModel
+  );
+  const candidates = buildFailoverCandidateList(opts.requestedModel);
+  const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic">();
+  const failures: string[] = [];
+
+  for (const candidateModel of candidates) {
+    if (opts.signal?.aborted) {
+      throw new Error("ABORTED_BY_USER");
+    }
+    const { provider, model } = normalizeModelId(candidateModel);
+    if (exhaustedProviders.has(provider)) {
+      continue;
+    }
+
+    try {
+      const result =
+        provider === "anthropic"
+          ? await invokeAnthropicOnce({
+              userId: opts.userId,
+              model,
+              systemInstruction: opts.systemInstruction,
+              prompt: opts.prompt,
+              attachments: opts.attachments,
+              jsonSchema: opts.jsonSchema,
+              signal: opts.signal,
+            })
+          : provider === "openai"
+          ? await invokeOpenAiOnce({
+              userId: opts.userId,
+              model,
+              systemInstruction: opts.systemInstruction,
+              prompt: opts.prompt,
+              attachments: opts.attachments,
+              jsonSchema: opts.jsonSchema,
+              signal: opts.signal,
+            })
+          : await invokeGeminiOnce({
+              userId: opts.userId,
+              model,
+              systemInstruction: opts.systemInstruction,
+              prompt: opts.prompt,
+              attachments: opts.attachments,
+              previousInteractionId:
+                model === initialModel ? opts.previousInteractionId : null,
+              jsonSchema: opts.jsonSchema,
+              signal: opts.signal,
+            });
+
+      if (model !== initialModel) {
+        return {
+          ...result,
+          switchedFrom: initialModel,
+          switchReason: failures[0] || "Primary model unavailable",
+        };
+      }
+      return result;
+    } catch (err) {
+      if (opts.signal?.aborted || (err instanceof Error && err.message === "ABORTED_BY_USER")) {
+        throw err;
+      }
+      failures.push(summarizeProviderError(model, err));
+      if (isAccountWideFailure(err)) {
+        exhaustedProviders.add(provider);
+      }
+    }
+  }
+
+  throw new AiConfigurationError(
+    `All configured AI models failed (${failures.join("; ")}). Add a funded API key in Dashboard -> Integrations.`,
+    initialProvider
+  );
 }
 
 export async function* streamTextModel(opts: {
@@ -413,35 +519,16 @@ export async function* streamTextModel(opts: {
       promptTokens: number;
       completionTokens: number;
       totalTokens: number;
+      switchedFrom?: string;
+      switchReason?: string;
     }
 > {
-  const { provider, model } = normalizeModelId(opts.requestedModel);
-
-  if (provider === "openai" || provider === "anthropic") {
-    const result = await runTextModel(opts);
-    yield { type: "delta", text: result.text };
-    yield {
-      type: "completed",
-      fullText: result.text,
-      interactionId: null,
-      modelUsed: result.modelUsed,
-      promptTokens: result.promptTokens,
-      completionTokens: result.completionTokens,
-      totalTokens: result.totalTokens,
-    };
-    return;
-  }
-
-  const apiKey = await resolveUserProviderKey(opts.userId, "gemini");
-  if (!apiKey) {
-    throw new AiConfigurationError(
-      "GEMINI_API_KEY is not configured. Add GEMINI_API_KEY to .env.local or configure Gemini in Dashboard → Integrations.",
-      "gemini"
-    );
-  }
-
-  const ai = new GoogleGenAI({ apiKey });
-  let activeModel = model;
+  const { provider: initialProvider, model: initialModel } = normalizeModelId(
+    opts.requestedModel
+  );
+  const candidates = buildFailoverCandidateList(opts.requestedModel);
+  const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic">();
+  const failures: string[] = [];
 
   type StreamEvent = {
     event_type?: string;
@@ -458,94 +545,172 @@ export async function* streamTextModel(opts: {
     };
   };
 
-  const candidates: Array<{ model: string; usePrev: boolean }> =
-    activeModel === GEMINI_FALLBACK_MODEL
-      ? [
-          { model: activeModel, usePrev: Boolean(opts.previousInteractionId) },
-          ...(opts.previousInteractionId ? [{ model: activeModel, usePrev: false }] : []),
-        ]
-      : [
-          { model: activeModel, usePrev: Boolean(opts.previousInteractionId) },
-          ...(opts.previousInteractionId ? [{ model: activeModel, usePrev: false }] : []),
-          { model: GEMINI_FALLBACK_MODEL, usePrev: false },
-        ];
+  for (const candidateModel of candidates) {
+    if (opts.signal?.aborted) {
+      throw new Error("ABORTED_BY_USER");
+    }
+    const { provider, model } = normalizeModelId(candidateModel);
+    if (exhaustedProviders.has(provider)) {
+      continue;
+    }
 
-  let fullText = "";
-  let interactionId: string | null = null;
-  let promptTokens = 0;
-  let completionTokens = 0;
-  let totalTokens = 0;
+    if (provider === "openai" || provider === "anthropic") {
+      try {
+        const result =
+          provider === "anthropic"
+            ? await invokeAnthropicOnce({
+                userId: opts.userId,
+                model,
+                systemInstruction: opts.systemInstruction,
+                prompt: opts.prompt,
+                attachments: opts.attachments,
+                signal: opts.signal,
+              })
+            : await invokeOpenAiOnce({
+                userId: opts.userId,
+                model,
+                systemInstruction: opts.systemInstruction,
+                prompt: opts.prompt,
+                attachments: opts.attachments,
+                signal: opts.signal,
+              });
 
-  for (let i = 0; i < candidates.length; i++) {
-    const candidate = candidates[i];
-    const hasFallback = i + 1 < candidates.length;
-    fullText = "";
-    let streamCompleted = false;
-
-    try {
-      const payload = buildGeminiInteractionPayload({
-        model: candidate.model,
-        systemInstruction: opts.systemInstruction,
-        prompt: opts.prompt,
-        attachments: opts.attachments,
-        previousInteractionId: candidate.usePrev ? opts.previousInteractionId : null,
-        stream: true,
-      });
-      const stream = (await ai.interactions.create(
-        payload as Parameters<typeof ai.interactions.create>[0]
-      )) as AsyncIterable<StreamEvent>;
-
-      activeModel = candidate.model;
-      for await (const event of stream) {
-        if (opts.signal?.aborted) {
-          throw new Error("ABORTED_BY_USER");
+        yield { type: "delta", text: result.text };
+        yield {
+          type: "completed",
+          fullText: result.text,
+          interactionId: null,
+          modelUsed: result.modelUsed,
+          promptTokens: result.promptTokens,
+          completionTokens: result.completionTokens,
+          totalTokens: result.totalTokens,
+          ...(model !== initialModel
+            ? { switchedFrom: initialModel, switchReason: failures[0] }
+            : {}),
+        };
+        return;
+      } catch (err) {
+        if (opts.signal?.aborted || (err instanceof Error && err.message === "ABORTED_BY_USER")) {
+          throw err;
         }
-        if (event.event_type === "error" || event.event_type === "interaction.failed") {
-          throw new Error(
-            event.error?.message || `Gemini stream failed (${event.event_type}).`
-          );
+        failures.push(summarizeProviderError(model, err));
+        if (isAccountWideFailure(err)) {
+          exhaustedProviders.add(provider);
         }
-        if (event.event_type === "step.delta" && event.delta?.type === "text") {
-          const chunk = event.delta.text ?? "";
-          if (chunk) {
-            fullText += chunk;
-            yield { type: "delta", text: chunk };
-          }
-        } else if (event.event_type === "interaction.completed" && event.interaction) {
-          streamCompleted = true;
-          interactionId = event.interaction.id ?? null;
-          promptTokens = event.interaction.usage?.total_input_tokens ?? 0;
-          completionTokens = event.interaction.usage?.total_output_tokens ?? 0;
-          totalTokens = event.interaction.usage?.total_tokens ?? 0;
-        }
-      }
-
-      if (!streamCompleted && !fullText.trim()) {
-        throw new Error("Gemini stream ended without output.");
-      }
-      break;
-    } catch (err) {
-      const canRetry =
-        hasFallback &&
-        !opts.signal?.aborted &&
-        !fullText &&
-        (isGeminiCapacityError(err) ||
-          (candidate.usePrev && isRetryableInteractionError(err)) ||
-          /ended without output/i.test(err instanceof Error ? err.message : ""));
-      if (canRetry) {
         continue;
       }
-      throw err;
+    }
+
+    // Gemini streaming path with automatic stale-interaction retry & failover
+    const apiKey = await resolveUserProviderKey(opts.userId, "gemini");
+    if (!apiKey) {
+      failures.push(`${model}: GEMINI_API_KEY missing`);
+      exhaustedProviders.add("gemini");
+      continue;
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const interactionIdAttempts =
+      model === initialModel && opts.previousInteractionId
+        ? [opts.previousInteractionId, null]
+        : [null];
+
+    let geminiFailedBeforeDelta = false;
+
+    for (const prevId of interactionIdAttempts) {
+      let fullText = "";
+      let interactionId: string | null = null;
+      let promptTokens = 0;
+      let completionTokens = 0;
+      let totalTokens = 0;
+      let streamCompleted = false;
+      geminiFailedBeforeDelta = false;
+
+      try {
+        const payload = buildGeminiInteractionPayload({
+          model,
+          systemInstruction: opts.systemInstruction,
+          prompt: opts.prompt,
+          attachments: opts.attachments,
+          previousInteractionId: prevId,
+          stream: true,
+        });
+        const stream = (await ai.interactions.create(
+          payload as Parameters<typeof ai.interactions.create>[0],
+          {
+            retries: { strategy: "none" },
+            ...(opts.signal ? { signal: opts.signal } : {}),
+          }
+        )) as AsyncIterable<StreamEvent>;
+
+        for await (const event of stream) {
+          if (opts.signal?.aborted) {
+            throw new Error("ABORTED_BY_USER");
+          }
+          if (event.event_type === "error" || event.event_type === "interaction.failed") {
+            throw new Error(
+              event.error?.message || `Gemini stream failed (${event.event_type}).`
+            );
+          }
+          if (event.event_type === "step.delta" && event.delta?.type === "text") {
+            const chunk = event.delta.text ?? "";
+            if (chunk) {
+              fullText += chunk;
+              yield { type: "delta", text: chunk };
+            }
+          } else if (event.event_type === "interaction.completed" && event.interaction) {
+            streamCompleted = true;
+            interactionId = event.interaction.id ?? null;
+            promptTokens = event.interaction.usage?.total_input_tokens ?? 0;
+            completionTokens = event.interaction.usage?.total_output_tokens ?? 0;
+            totalTokens = event.interaction.usage?.total_tokens ?? 0;
+          }
+        }
+
+        if (!streamCompleted && !fullText.trim()) {
+          throw new Error("Gemini stream ended without output.");
+        }
+
+        yield {
+          type: "completed",
+          fullText,
+          interactionId,
+          modelUsed: model,
+          promptTokens,
+          completionTokens,
+          totalTokens,
+          ...(model !== initialModel
+            ? { switchedFrom: initialModel, switchReason: failures[0] }
+            : {}),
+        };
+        return;
+      } catch (err) {
+        if (opts.signal?.aborted || (err instanceof Error && err.message === "ABORTED_BY_USER")) {
+          throw err;
+        }
+        // Only fall back cleanly if no tokens have been streamed to the client yet
+        if (!fullText) {
+          geminiFailedBeforeDelta = true;
+          if (prevId && isRetryableInteractionError(err)) {
+            continue;
+          }
+          failures.push(summarizeProviderError(model, err));
+          if (isAccountWideFailure(err)) {
+            exhaustedProviders.add("gemini");
+          }
+          break;
+        }
+        throw err;
+      }
+    }
+
+    if (geminiFailedBeforeDelta) {
+      continue;
     }
   }
 
-  yield {
-    type: "completed",
-    fullText,
-    interactionId,
-    modelUsed: activeModel,
-    promptTokens,
-    completionTokens,
-    totalTokens,
-  };
+  throw new AiConfigurationError(
+    `All configured AI models failed (${failures.join("; ")}). Add a funded API key in Dashboard -> Integrations.`,
+    initialProvider
+  );
 }

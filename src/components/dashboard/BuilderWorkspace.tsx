@@ -119,6 +119,7 @@ export default function BuilderWorkspace({
   const [streamedText, setStreamedText] = useState("");
   const [agentStates, setAgentStates] = useState<AgentStepState[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [autoSwitchNotice, setAutoSwitchNotice] = useState<string | null>(null);
 
   const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
   const [previewNonce, setPreviewNonce] = useState<number>(1);
@@ -375,6 +376,7 @@ export default function BuilderWorkspace({
       const modelToUse = overrideModel || model;
 
       setStreamError(null);
+      setAutoSwitchNotice(null);
       setStreaming(true);
       setStreamedText("");
       setAgentStates([]);
@@ -415,6 +417,14 @@ export default function BuilderWorkspace({
           });
         } else if (eventName === "token") {
           setStreamedText((prev) => prev + String(payload.text ?? ""));
+        } else if (eventName === "model.switched") {
+          const from = String(payload.from ?? "");
+          const to = String(payload.to ?? "");
+          const reason = String(payload.reason ?? "");
+          if (to) setModel(to);
+          setAutoSwitchNotice(
+            `Auto-switched model from ${from} to ${to}${reason ? ` (${reason})` : ""}.`
+          );
         } else if (eventName === "file.updated") {
           const updatedPath = String(payload.path ?? "");
           await loadFiles(updatedPath);
@@ -750,6 +760,13 @@ export default function BuilderWorkspace({
                   <pre className="whitespace-pre-wrap font-mono text-[11px] max-h-56 overflow-y-auto text-[#111827]">
                     {streamedText}
                   </pre>
+                </div>
+              )}
+
+              {autoSwitchNotice && (
+                <div className="rounded-2xl p-2.5 border border-amber-200 bg-amber-50 text-amber-900 text-[11px] flex items-center gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                  <span>{autoSwitchNotice}</span>
                 </div>
               )}
 

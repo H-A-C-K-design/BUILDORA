@@ -4,7 +4,7 @@ import { encryptSecret, decryptSecret, maskSecret } from "../src/lib/crypto.ts";
 import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/scanner.ts";
 import { bundleProjectPreview } from "../src/lib/preview/bundler.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
-import { normalizeModelId } from "../src/lib/ai/models.ts";
+import { normalizeModelId, buildFailoverCandidateList } from "../src/lib/ai/models.ts";
 import {
   sanitizeDownloadFilename,
   sanitizeRelativeProjectPath,
@@ -30,6 +30,22 @@ test("Model router resolves Gemini 4, OpenAI, and Anthropic Claude models", () =
     provider: "gemini",
     model: "gemini-4-hydrogen",
   });
+});
+
+test("Failover candidate router prioritizes healthy Gemini fallback and cross-provider backups", () => {
+  const fromOpenAi = buildFailoverCandidateList("gpt-4.1");
+  assert.equal(fromOpenAi[0], "gpt-4.1");
+  assert.equal(fromOpenAi[1], "gemini-3.5-flash-lite");
+  assert.equal(fromOpenAi.includes("claude-sonnet-4-6"), true);
+  assert.equal(new Set(fromOpenAi).size, fromOpenAi.length);
+
+  const fromAnthropic = buildFailoverCandidateList("claude-sonnet-5-5");
+  assert.equal(fromAnthropic[0], "claude-sonnet-5-5");
+  assert.equal(fromAnthropic[1], "gemini-3.5-flash-lite");
+
+  const fromGemini = buildFailoverCandidateList("gemini-4-neon");
+  assert.equal(fromGemini[0], "gemini-4-neon");
+  assert.equal(fromGemini[1], "gemini-3.5-flash-lite");
 });
 
 test("AES-256-GCM fails closed without ENCRYPTION_KEY and encrypts/decrypts with strong key", () => {

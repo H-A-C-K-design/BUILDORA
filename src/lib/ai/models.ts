@@ -94,3 +94,39 @@ export function normalizeModelId(requested?: string | null): {
   // Substitute deprecated Gemini 1.x / 2.x model names automatically per SDK standard
   return { provider: "gemini", model: "gemini-4-hydrogen" };
 }
+
+export const AUTO_FAILOVER_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-4-hydrogen",
+  "gpt-4.1",
+  "gpt-4o",
+  "claude-sonnet-4-6",
+  "claude-haiku-4-5-20251001",
+] as const;
+
+/**
+ * Returns an ordered, deduplicated failover chain starting with the requested model
+ * and falling back to healthy fast Gemini and cross-provider models automatically.
+ */
+export function buildFailoverCandidateList(requested?: string | null): string[] {
+  const { model: normalized } = normalizeModelId(requested);
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  const pushUnique = (m: string) => {
+    if (!seen.has(m)) {
+      seen.add(m);
+      out.push(m);
+    }
+  };
+
+  pushUnique(normalized);
+  if (normalized.startsWith("gemini-")) {
+    pushUnique("gemini-3.5-flash-lite");
+    pushUnique("gemini-4-hydrogen");
+  }
+  for (const fallback of AUTO_FAILOVER_MODELS) {
+    pushUnique(fallback);
+  }
+  return out;
+}
