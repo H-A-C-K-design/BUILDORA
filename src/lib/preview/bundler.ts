@@ -1,5 +1,101 @@
 import * as esbuild from "esbuild";
+import * as LucideIcons from "lucide-react";
 import type { ProjectFileInput } from "@/lib/security/scanner";
+
+const VALID_LUCIDE_EXPORTS = new Set(Object.keys(LucideIcons));
+
+const LUCIDE_ALIAS_FALLBACKS: Record<string, string> = {
+  Google: "Globe",
+  GitHub: "Github",
+  ChartBar: "BarChart",
+  ChartBar2: "BarChart2",
+  ChartBar3: "BarChart3",
+  BarChart4: "BarChart3",
+  XCircle2: "XCircle",
+  CheckCircle: "CheckCircle2",
+  TrendingUp2: "TrendingUp",
+  ArrowRight2: "ArrowRight",
+  UserCheck2: "UserCheck",
+  Users2: "Users",
+  Settings2Icon: "Settings2",
+  Close: "X",
+};
+
+export function repairLucideImports(source: string): {
+  code: string;
+  repaired: Array<{ invalid: string; replacement: string }>;
+} {
+  const repaired: Array<{ invalid: string; replacement: string }> = [];
+  const importRe = /import\s+(?!type\b)\{([\s\S]*?)\}\s+from\s+(["']lucide-react["'])/g;
+
+  const code = source.replace(importRe, (fullMatch, specBody: string, quoteSpec: string) => {
+    const parts = specBody.split(",");
+    let changed = false;
+    const rewritten = parts.map((rawPart) => {
+      const leading = rawPart.match(/^\s*/)?.[0] ?? "";
+      const trailing = rawPart.match(/\s*$/)?.[0] ?? "";
+      const trimmed = rawPart.trim();
+      if (!trimmed || trimmed.startsWith("type ")) {
+        return rawPart;
+      }
+      const asMatch = trimmed.match(/^([A-Za-z0-9_$]+)(?:\s+as\s+([A-Za-z0-9_$]+))?$/);
+      if (!asMatch) {
+        return rawPart;
+      }
+      const [, importedName, explicitAlias] = asMatch;
+      if (VALID_LUCIDE_EXPORTS.has(importedName)) {
+        return rawPart;
+      }
+      const candidate = LUCIDE_ALIAS_FALLBACKS[importedName];
+      const replacement =
+        candidate && VALID_LUCIDE_EXPORTS.has(candidate)
+          ? candidate
+          : VALID_LUCIDE_EXPORTS.has("Sparkles")
+          ? "Sparkles"
+          : "Circle";
+      const localBinding = explicitAlias || importedName;
+      repaired.push({ invalid: importedName, replacement });
+      changed = true;
+      return `${leading}${replacement} as ${localBinding}${trailing}`;
+    });
+
+    if (!changed) {
+      return fullMatch;
+    }
+    return `import {${rewritten.join(",")}} from ${quoteSpec}`;
+  });
+
+  return { code, repaired };
+}
+
+export function validateLucideImports(
+  files: ProjectFileInput[]
+): Array<{ file: string; line: number; text: string }> {
+  const errors: Array<{ file: string; line: number; text: string }> = [];
+  const importRe = /import\s+(?!type\b)\{([\s\S]*?)\}\s+from\s+["']lucide-react["']/g;
+
+  for (const file of files) {
+    if (!/\.(tsx|ts|jsx|js)$/.test(file.path)) continue;
+    importRe.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = importRe.exec(file.content)) !== null) {
+      const lineNum = file.content.slice(0, m.index).split(/\r?\n/).length;
+      const specifiers = (m[1] ?? "").split(",");
+      for (const rawSpec of specifiers) {
+        const trimmed = rawSpec.trim();
+        if (!trimmed || trimmed.startsWith("type ")) continue;
+        const importedName = trimmed.split(/\s+as\s+/)[0]?.trim();
+        if (!importedName || VALID_LUCIDE_EXPORTS.has(importedName)) continue;
+        errors.push({
+          file: file.path,
+          line: lineNum,
+          text: `Invalid lucide-react export "${importedName}". Use a valid icon export from lucide-react (e.g., BarChart2, BarChart3, XCircle, CheckCircle2).`,
+        });
+      }
+    }
+  }
+  return errors;
+}
 
 export interface BundleCompileResult {
   success: boolean;
@@ -173,6 +269,9 @@ export async function bundleProjectPreview(
       html: `<!DOCTYPE html><html><body style="font-family:system-ui,-apple-system,sans-serif;background:#fafafa;color:#111827;padding:40px;"><div style="max-width:460px;margin:24px auto;background:#fff;border:1px solid #e5e7eb;border-radius:20px;padding:28px;"><h3 style="margin:0 0 8px;font-size:17px;">Frontend Entry Pending</h3><p style="margin:0;color:#6b7280;font-size:13px;line-height:1.5;">Create or generate <code>src/App.tsx</code> or <code>index.html</code> from the AI Architect panel to run the interactive preview.</p></div></body></html>`,
     };
   }
+
+  // Auto-repair unknown lucide-react exports happens cleanly during load below
+  // while keeping validateLucideImports() available for strict audits/training.
 
   // Validate syntax on non-entry backend / SQL / JSON files as well
   for (const file of fileMap.values()) {
@@ -403,10 +502,22 @@ if (RootComponent) {
             ? "json"
             : "js";
 
-        // Strip Next.js "use client" / next/link shims cleanly for sandboxed browser preview
+        // Strip Next.js "use client" / next/link shims and auto-repair missing lucide-react icon exports
         let transformedInput = file.content
           .replace(/^['"]use client['"];?\s*/gm, "")
           .replace(/import\s+Link\s+from\s+['"]next\/link['"];?/g, 'const Link = ({ href = "#", children, ...props }: any) => React.createElement("a", { href, ...props }, children);');
+
+        const repairedLucide = repairLucideImports(transformedInput);
+        if (repairedLucide.repaired.length > 0) {
+          transformedInput = repairedLucide.code;
+          for (const item of repairedLucide.repaired) {
+            warnings.push({
+              file: file.path,
+              line: 1,
+              text: `Substituted unavailable lucide-react export "${item.invalid}" with "${item.replacement}" for preview safety.`,
+            });
+          }
+        }
 
         if (
           transformedInput.includes("React.createElement") &&

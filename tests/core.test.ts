@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { encryptSecret, decryptSecret, maskSecret } from "../src/lib/crypto.ts";
 import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/scanner.ts";
-import { bundleProjectPreview } from "../src/lib/preview/bundler.ts";
+import { bundleProjectPreview, validateLucideImports } from "../src/lib/preview/bundler.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
 import { normalizeModelId, buildFailoverCandidateList } from "../src/lib/ai/models.ts";
 import { ensureLocalCustomLlmReady, isLoopbackUrl, LocalLlmRuntimeError } from "../src/lib/ai/local-runtime.ts";
@@ -255,4 +255,25 @@ export function App() {
   assert.equal(/RootComponent\s*=\s*(?:[^;]*\bApp\b)/.test(result.html), true);
   assert.equal(result.html.includes("useRouter"), true);
   assert.equal(result.html.includes("isExtensionNoise"), true);
+});
+
+test("esbuild preview bundler auto-repairs unknown lucide-react icons while strict validator flags them", async () => {
+  const sample = [
+    {
+      path: "src/App.tsx",
+      language: "typescript",
+      content: `import React from "react";
+import { Google, ChartBar2, Shield } from "lucide-react";
+export default function App() { return <div><Google /><ChartBar2 /><Shield /></div>; }`,
+    },
+  ];
+  const strictErrors = validateLucideImports(sample);
+  assert.equal(strictErrors.some((e) => e.text.includes("Google")), true);
+  assert.equal(strictErrors.some((e) => e.text.includes("ChartBar2")), true);
+
+  const out = await bundleProjectPreview(sample);
+  assert.equal(out.success, true);
+  assert.equal(out.html.includes("Globe as Google"), true);
+  assert.equal(out.html.includes("BarChart2 as ChartBar2"), true);
+  assert.equal(out.warnings.length >= 2, true);
 });

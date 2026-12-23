@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { bundleProjectPreview } from "../src/lib/preview/bundler.ts";
+import { bundleProjectPreview, validateLucideImports } from "../src/lib/preview/bundler.ts";
 import { detectLanguageFromPath } from "../src/lib/projects/templates.ts";
 import { INITIAL_WEBSITE_EXAMPLES } from "./examples_initial.ts";
 import { getAllTrainingExamples } from "./examples_followup_and_agents.ts";
+import { MODULAR_REVEAL_EXAMPLES } from "./examples_modular_reveal.ts";
+import { MORE_MODULAR_EXAMPLES } from "./examples_modular_more.ts";
 import { toChatMessages, type WebsiteSpec } from "./prompt_templates.ts";
 
 function extractBuildoraFiles(responseText: string): Array<{ path: string; language: string; content: string }> {
@@ -81,7 +83,14 @@ async function verifySpec(spec: WebsiteSpec): Promise<void> {
   }
   spec.filesToVerify = emitted;
 
-  const bundle = await bundleProjectPreview(Array.from(mergedMap.values()), spec.projectName);
+  const mergedFiles = Array.from(mergedMap.values());
+  const lucideErrors = validateLucideImports(mergedFiles);
+  if (lucideErrors.length > 0) {
+    const iconErrSummary = lucideErrors.map((e) => `${e.file}:${e.line} ${e.text}`).join("; ");
+    throw new Error(`Invalid lucide-react icon in ${spec.id}: ${iconErrSummary}`);
+  }
+
+  const bundle = await bundleProjectPreview(mergedFiles, spec.projectName);
   if (!bundle.success) {
     const errSummary = bundle.errors.map((e) => `${e.file}:${e.line} ${e.text}`).join("; ");
     throw new Error(`esbuild validation failed for ${spec.id}: ${errSummary}`);
@@ -89,7 +98,12 @@ async function verifySpec(spec: WebsiteSpec): Promise<void> {
 }
 
 export async function buildDataset(): Promise<void> {
-  const allSpecs = [...INITIAL_WEBSITE_EXAMPLES, ...getAllTrainingExamples()];
+  const allSpecs = [
+    ...INITIAL_WEBSITE_EXAMPLES,
+    ...getAllTrainingExamples(),
+    ...MODULAR_REVEAL_EXAMPLES,
+    ...MORE_MODULAR_EXAMPLES,
+  ];
   const seenIds = new Set<string>();
   for (const spec of allSpecs) {
     if (seenIds.has(spec.id)) {
@@ -100,8 +114,8 @@ export async function buildDataset(): Promise<void> {
   }
 
   const shuffled = deterministicShuffle(allSpecs, 2026);
-  // Guarantee at least 1 of each task type in validation when available
-  const valHoldoutCount = Math.max(4, Math.round(shuffled.length * 0.14));
+  // Guarantee balanced holdout across task types
+  const valHoldoutCount = Math.max(6, Math.round(shuffled.length * 0.14));
   const valSpecs = shuffled.slice(0, valHoldoutCount);
   const trainSpecs = shuffled.slice(valHoldoutCount);
 

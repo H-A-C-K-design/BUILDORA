@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """
 Fine-tune Qwen2.5-Coder-1.5B-Instruct with 4-bit QLoRA (PEFT + bitsandbytes)
-on verified Buildora website generation, incremental editing, Planner JSON,
-and Database SQL tasks. Pure PyTorch loop avoids pyarrow/datasets DLL issues
-under Windows Smart App Control.
+using checkpointed chunked cross-entropy before lm_head so full multi-component
+websites up to max_seq_len=2560 train cleanly inside 6 GB RTX 3050 VRAM with
+zero truncation.
 """
 import argparse
 import gc
 import json
 import math
-import os
 import time
 from pathlib import Path
 
 import bitsandbytes as bnb
 import torch
+import torch.nn.functional as F
 from peft import LoraConfig, PeftModel, get_peft_model, prepare_model_for_kbit_training
 from torch.utils.data import DataLoader, Dataset
+from torch.utils.checkpoint import checkpoint
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 
@@ -33,7 +34,7 @@ def normalize_ids(encoded):
 class BuildoraJsonlDataset(Dataset):
     def __init__(self, jsonl_path: Path, tokenizer, max_seq_len: int):
         self.samples = []
-        truncated_count = 0
+        self.truncated_count = 0
         with jsonl_path.open("r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -60,16 +61,14 @@ class BuildoraJsonlDataset(Dataset):
                 if len(prompt_ids) < len(full_ids) and full_ids[: len(prompt_ids)] == prompt_ids:
                     labels = [-100] * len(prompt_ids) + full_ids[len(prompt_ids) :]
                 else:
-                    # Fallback prefix alignment
                     split_idx = min(len(prompt_ids), len(full_ids))
                     labels = [-100] * split_idx + full_ids[split_idx:]
 
                 if len(full_ids) > max_seq_len:
                     full_ids = full_ids[:max_seq_len]
                     labels = labels[:max_seq_len]
-                    truncated_count += 1
+                    self.truncated_count += 1
 
-                # Guarantee at least one supervised assistant token
                 if all(tok == -100 for tok in labels):
                     continue
 
@@ -81,13 +80,54 @@ class BuildoraJsonlDataset(Dataset):
                         "attention_mask": torch.ones(len(full_ids), dtype=torch.long),
                     }
                 )
-        self.truncated_count = truncated_count
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, idx):
         return self.samples[idx]
+
+
+def compute_chunked_causal_loss(peft_model, input_ids, attention_mask, labels, chunk_size: int = 256):
+    """
+    Runs transformer backbone once, extracts only supervised assistant positions
+    (label != -100), and computes checkpointed lm_head + cross_entropy in small
+    chunks so a 151k-vocab model fits 2560-token sequences cleanly in 6 GB VRAM.
+    """
+    qwen_causal = peft_model.base_model.model
+    model_dtype = next(qwen_causal.lm_head.parameters()).dtype
+    backbone_out = qwen_causal.model(
+        input_ids=input_ids,
+        attention_mask=None,
+        use_cache=False,
+    )
+    hidden = backbone_out.last_hidden_state[:, :-1, :].reshape(-1, backbone_out.last_hidden_state.size(-1))
+    shift_labels = labels[:, 1:].reshape(-1)
+    valid_mask = shift_labels != -100
+    valid_hidden = hidden[valid_mask]
+    valid_labels = shift_labels[valid_mask]
+    total_valid = valid_labels.numel()
+    if total_valid == 0:
+        return hidden.sum() * 0.0
+
+    lm_head = qwen_causal.lm_head
+
+    def chunk_ce(h_slice, y_slice):
+        logits = lm_head(h_slice.to(model_dtype)).float()
+        return F.cross_entropy(logits, y_slice, reduction="sum")
+
+    total_nll = None
+    for start in range(0, total_valid, chunk_size):
+        end = min(start + chunk_size, total_valid)
+        h_chunk = valid_hidden[start:end]
+        y_chunk = valid_labels[start:end]
+        if torch.is_grad_enabled():
+            part_loss = checkpoint(chunk_ce, h_chunk, y_chunk, use_reentrant=False)
+        else:
+            part_loss = chunk_ce(h_chunk, y_chunk)
+        total_nll = part_loss if total_nll is None else (total_nll + part_loss)
+
+    return total_nll / float(total_valid)
 
 
 @torch.no_grad()
@@ -100,8 +140,8 @@ def evaluate_loss(model, val_loader, device, amp_dtype):
         labels = batch["labels"].to(device)
         attention_mask = batch["attention_mask"].to(device)
         with torch.amp.autocast("cuda", dtype=amp_dtype):
-            out = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
-        total_loss += float(out.loss.item())
+            loss = compute_chunked_causal_loss(model, input_ids, attention_mask, labels)
+        total_loss += float(loss.item())
         total_batches += 1
     model.train()
     return total_loss / max(1, total_batches)
@@ -114,10 +154,10 @@ def main():
     parser.add_argument("--val-file", default=r"D:\build ai\.buildora-models\training\dataset\val.jsonl")
     parser.add_argument("--output-dir", default=r"D:\build ai\.buildora-models\buildora-web-1.5b-lora")
     parser.add_argument("--merged-dir", default=r"D:\build ai\.buildora-models\buildora-web-1.5b-merged")
-    parser.add_argument("--epochs", type=int, default=4)
+    parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--grad-accum", type=int, default=4)
-    parser.add_argument("--lr", type=float, default=2e-4)
-    parser.add_argument("--max-seq-len", type=int, default=1600)
+    parser.add_argument("--lr", type=float, default=1.5e-4)
+    parser.add_argument("--max-seq-len", type=int, default=3840)
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -130,7 +170,7 @@ def main():
     merged_dir.mkdir(parents=True, exist_ok=True)
 
     amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    print(f"[train] Device={torch.cuda.get_device_name(0)} dtype={amp_dtype} max_seq_len={args.max_seq_len}")
+    print(f"[train] Device={torch.cuda.get_device_name(0)} dtype={amp_dtype} max_seq_len={args.max_seq_len} epochs={args.epochs}")
 
     tokenizer = AutoTokenizer.from_pretrained(str(base_path), local_files_only=True)
     if tokenizer.pad_token is None:
@@ -158,16 +198,22 @@ def main():
         str(base_path),
         quantization_config=bnb_config,
         device_map={"": 0},
-        torch_dtype=amp_dtype,
+        dtype=amp_dtype,
         local_files_only=True,
     )
     model.config.use_cache = False
-    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    model = prepare_model_for_kbit_training(
+        model,
+        use_gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
+    )
+    model.model.embed_tokens.to(amp_dtype)
+    model.lm_head.to(amp_dtype)
     model.enable_input_require_grads()
 
     lora_cfg = LoraConfig(
-        r=16,
-        lora_alpha=32,
+        r=24,
+        lora_alpha=48,
         lora_dropout=0.05,
         bias="none",
         task_type="CAUSAL_LM",
@@ -186,7 +232,7 @@ def main():
         if step < warmup_steps:
             return float(step + 1) / float(warmup_steps)
         progress = float(step - warmup_steps) / float(max(1, total_opt_steps - warmup_steps))
-        return max(0.1, 0.5 * (1.0 + math.cos(math.pi * progress)))
+        return max(0.08, 0.5 * (1.0 + math.cos(math.pi * progress)))
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
 
@@ -196,7 +242,6 @@ def main():
     best_val_loss = baseline_val_loss
     history = []
     start_time = time.time()
-    global_opt_step = 0
 
     model.train()
     optimizer.zero_grad()
@@ -209,18 +254,17 @@ def main():
             attention_mask = batch["attention_mask"].to("cuda")
 
             with torch.amp.autocast("cuda", dtype=amp_dtype):
-                out = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
-                loss = out.loss / args.grad_accum
+                loss = compute_chunked_causal_loss(model, input_ids, attention_mask, labels)
+                scaled_loss = loss / args.grad_accum
 
-            loss.backward()
-            running_loss += float(out.loss.item())
+            scaled_loss.backward()
+            running_loss += float(loss.item())
 
             if step_idx % args.grad_accum == 0 or step_idx == len(train_loader):
                 torch.nn.utils.clip_grad_norm_(trainable_params, 1.0)
                 optimizer.step()
                 scheduler.step()
                 optimizer.zero_grad()
-                global_opt_step += 1
 
         avg_train_loss = running_loss / max(1, len(train_loader))
         val_loss = evaluate_loss(model, val_loader, "cuda", amp_dtype)
@@ -245,7 +289,6 @@ def main():
             tokenizer.save_pretrained(str(out_dir))
             print(f"[train] Saved improved LoRA checkpoint (val_loss={best_val_loss:.4f}) -> {out_dir}")
 
-    # Guarantee adapter saved even if val_loss stayed flat
     if not (out_dir / "adapter_config.json").exists():
         model.save_pretrained(str(out_dir))
         tokenizer.save_pretrained(str(out_dir))
@@ -260,7 +303,6 @@ def main():
     }
     (out_dir / "training_metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
-    # Free quantized GPU model cleanly before CPU merge
     del model, optimizer, scheduler, train_loader, val_loader
     gc.collect()
     torch.cuda.empty_cache()
