@@ -28,6 +28,11 @@ export const ALLOWED_ANTHROPIC_MODELS = [
   "claude-haiku-4-5",
 ] as const;
 
+export const ALLOWED_CUSTOM_MODELS = [
+  "qwen2.5-coder-7b-local",
+  "qwen2.5-coder:7b",
+] as const;
+
 export const SELECTABLE_MODEL_OPTIONS: ReadonlyArray<{
   id: string;
   label: string;
@@ -85,13 +90,24 @@ export const SELECTABLE_MODEL_OPTIONS: ReadonlyArray<{
     label: "claude-opus-4-6",
     detailedLabel: "claude-opus-4-6 (Anthropic)",
   },
+  {
+    id: "qwen2.5-coder-7b-local",
+    label: "qwen2.5-coder-7b-local (Local GPU)",
+    detailedLabel: "qwen2.5-coder-7b-local (Local GGUF · Ollama / llama.cpp)",
+  },
 ];
 
 export function normalizeModelId(requested?: string | null): {
-  provider: "gemini" | "openai" | "anthropic";
+  provider: "gemini" | "openai" | "anthropic" | "custom";
   model: string;
 } {
   const raw = (requested ?? "gemini-4-hydrogen").trim();
+  if (
+    (ALLOWED_CUSTOM_MODELS as readonly string[]).includes(raw) ||
+    raw.startsWith("custom:")
+  ) {
+    return { provider: "custom", model: raw };
+  }
   if ((ALLOWED_OPENAI_MODELS as readonly string[]).includes(raw)) {
     return { provider: "openai", model: raw };
   }

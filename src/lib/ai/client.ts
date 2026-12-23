@@ -6,6 +6,7 @@ import {
   ALLOWED_GEMINI_MODELS,
   ALLOWED_OPENAI_MODELS,
   ALLOWED_ANTHROPIC_MODELS,
+  ALLOWED_CUSTOM_MODELS,
   buildFailoverCandidateList,
   normalizeModelId,
 } from "@/lib/ai/models";
@@ -14,6 +15,7 @@ export {
   ALLOWED_GEMINI_MODELS,
   ALLOWED_OPENAI_MODELS,
   ALLOWED_ANTHROPIC_MODELS,
+  ALLOWED_CUSTOM_MODELS,
   buildFailoverCandidateList,
   normalizeModelId,
 };
@@ -355,6 +357,99 @@ async function invokeOpenAiOnce(opts: {
   };
 }
 
+function resolveCustomEndpointConfig(requestedModel: string): {
+  baseUrl: string;
+  modelName: string;
+  apiKey: string;
+} {
+  const explicitBase = process.env.CUSTOM_LLM_BASE_URL?.trim();
+  const baseUrl =
+    explicitBase ||
+    (process.env.VERCEL !== "1" && !process.env.AWS_LAMBDA_FUNCTION_NAME
+      ? "http://127.0.0.1:8090/v1"
+      : "");
+  if (!baseUrl) {
+    throw new AiConfigurationError(
+      "CUSTOM_LLM_BASE_URL is not configured for local/custom LLM hosting.",
+      "custom"
+    );
+  }
+  const cleanModel = requestedModel.startsWith("custom:")
+    ? requestedModel.slice("custom:".length).trim()
+    : process.env.CUSTOM_LLM_MODEL?.trim() || "qwen2.5-coder-7b-local";
+  return {
+    baseUrl: baseUrl.replace(/\/+$/, ""),
+    modelName: cleanModel || "qwen2.5-coder-7b-local",
+    apiKey: process.env.CUSTOM_LLM_API_KEY?.trim() || "local-buildora",
+  };
+}
+
+async function invokeCustomOnce(opts: {
+  model: string;
+  systemInstruction: string;
+  prompt: string;
+  attachments?: MultimodalAttachment[];
+  jsonSchema?: Record<string, unknown>;
+  signal?: AbortSignal;
+}): Promise<ModelTextResult> {
+  const cfg = resolveCustomEndpointConfig(opts.model);
+  const textParts: string[] = [opts.prompt];
+  for (const att of opts.attachments ?? []) {
+    if (att.textContent) {
+      textParts.push(`\n--- Attached file (${att.name}) ---\n${att.textContent}\n`);
+    }
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: cfg.modelName,
+        messages: [
+          {
+            role: "system",
+            content:
+              opts.systemInstruction +
+              (opts.jsonSchema ? "\nReturn ONLY strict valid JSON object." : ""),
+          },
+          { role: "user", content: textParts.join("\n") },
+        ],
+        temperature: 0.2,
+        max_tokens: 8192,
+      }),
+      signal: opts.signal,
+    });
+  } catch (err) {
+    throw new AiConfigurationError(
+      `Local model server unreachable at ${cfg.baseUrl} (${err instanceof Error ? err.message : "offline"}).`,
+      "custom"
+    );
+  }
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Custom LLM error (${res.status}): ${errText.slice(0, 200)}`);
+  }
+
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  };
+  return {
+    text: json.choices?.[0]?.message?.content ?? "",
+    interactionId: null,
+    modelUsed: opts.model,
+    promptTokens: json.usage?.prompt_tokens ?? 0,
+    completionTokens: json.usage?.completion_tokens ?? 0,
+    totalTokens: json.usage?.total_tokens ?? 0,
+  };
+}
+
 async function invokeGeminiOnce(opts: {
   userId: string;
   model: string;
@@ -444,7 +539,7 @@ export async function runTextModel(opts: {
     opts.requestedModel
   );
   const candidates = buildFailoverCandidateList(opts.requestedModel);
-  const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic">();
+  const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic" | "custom">();
   const failures: string[] = [];
 
   for (const candidateModel of candidates) {
@@ -458,7 +553,16 @@ export async function runTextModel(opts: {
 
     try {
       const result =
-        provider === "anthropic"
+        provider === "custom"
+          ? await invokeCustomOnce({
+              model,
+              systemInstruction: opts.systemInstruction,
+              prompt: opts.prompt,
+              attachments: opts.attachments,
+              jsonSchema: opts.jsonSchema,
+              signal: opts.signal,
+            })
+          : provider === "anthropic"
           ? await invokeAnthropicOnce({
               userId: opts.userId,
               model,
@@ -541,7 +645,7 @@ export async function* streamTextModel(opts: {
     opts.requestedModel
   );
   const candidates = buildFailoverCandidateList(opts.requestedModel);
-  const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic">();
+  const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic" | "custom">();
   const failures: string[] = [];
 
   type StreamEvent = {
@@ -566,6 +670,111 @@ export async function* streamTextModel(opts: {
     const { provider, model } = normalizeModelId(candidateModel);
     if (exhaustedProviders.has(provider)) {
       continue;
+    }
+
+    if (provider === "custom") {
+      let fullText = "";
+      try {
+        const cfg = resolveCustomEndpointConfig(model);
+        const textParts: string[] = [opts.prompt];
+        for (const att of opts.attachments ?? []) {
+          if (att.textContent) {
+            textParts.push(`\n--- Attached file (${att.name}) ---\n${att.textContent}\n`);
+          }
+        }
+        let res: Response;
+        try {
+          res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${cfg.apiKey}`,
+            },
+            body: JSON.stringify({
+              model: cfg.modelName,
+              messages: [
+                { role: "system", content: opts.systemInstruction },
+                { role: "user", content: textParts.join("\n") },
+              ],
+              temperature: 0.2,
+              max_tokens: 8192,
+              stream: true,
+            }),
+            signal: opts.signal,
+          });
+        } catch (err) {
+          throw new AiConfigurationError(
+            `Local model server unreachable at ${cfg.baseUrl} (${err instanceof Error ? err.message : "offline"}).`,
+            "custom"
+          );
+        }
+        if (!res.ok || !res.body) {
+          const errText = await res.text().catch(() => "");
+          throw new Error(`Custom LLM error (${res.status}): ${errText.slice(0, 200)}`);
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        let promptTokens = 0;
+        let completionTokens = 0;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (opts.signal?.aborted) throw new Error("ABORTED_BY_USER");
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split(/\r?\n/);
+          buf = lines.pop() ?? "";
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith("data:")) continue;
+            const payloadStr = line.slice(5).trim();
+            if (!payloadStr || payloadStr === "[DONE]") continue;
+            try {
+              const parsed = JSON.parse(payloadStr) as {
+                choices?: Array<{ delta?: { content?: string } }>;
+                usage?: { prompt_tokens?: number; completion_tokens?: number };
+              };
+              const delta = parsed.choices?.[0]?.delta?.content ?? "";
+              if (delta) {
+                fullText += delta;
+                yield { type: "delta", text: delta };
+              }
+              if (parsed.usage) {
+                promptTokens = parsed.usage.prompt_tokens ?? promptTokens;
+                completionTokens = parsed.usage.completion_tokens ?? completionTokens;
+              }
+            } catch {
+              // ignore partial non-JSON lines
+            }
+          }
+        }
+
+        yield {
+          type: "completed",
+          fullText,
+          interactionId: null,
+          modelUsed: model,
+          promptTokens,
+          completionTokens,
+          totalTokens: promptTokens + completionTokens,
+          ...(model !== initialModel
+            ? { switchedFrom: initialModel, switchReason: failures[0] }
+            : {}),
+        };
+        return;
+      } catch (err) {
+        if (opts.signal?.aborted || (err instanceof Error && err.message === "ABORTED_BY_USER")) {
+          throw err;
+        }
+        if (!fullText) {
+          failures.push(summarizeProviderError(model, err));
+          if (isAccountWideFailure(err)) exhaustedProviders.add("custom");
+          continue;
+        }
+        throw err;
+      }
     }
 
     if (provider === "openai" || provider === "anthropic") {

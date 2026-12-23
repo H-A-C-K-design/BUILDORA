@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "db:migrate": "node --experimental-strip-types src/lib/db/migrate.ts",
+    "local-llm": "node scripts/start-local-llm.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {

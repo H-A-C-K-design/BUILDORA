@@ -51,6 +51,11 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
   const fromGemini = buildFailoverCandidateList("gemini-4-neon");
   assert.equal(fromGemini[0], "gemini-4-neon");
   assert.equal(fromGemini[1], "gemini-3.5-flash-lite");
+
+  assert.deepEqual(normalizeModelId("qwen2.5-coder-7b-local"), {
+    provider: "custom",
+    model: "qwen2.5-coder-7b-local",
+  });
 });
 
 test("AES-256-GCM fails closed without ENCRYPTION_KEY and encrypts/decrypts with strong key", () => {
