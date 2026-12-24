@@ -258,7 +258,10 @@ export function getLocalTunnelState(): { url: string; pid: number } | null {
   }
 }
 
-export async function startCloudflaredTunnelDaemon(): Promise<{
+export async function startCloudflaredTunnelDaemon(opts?: {
+  token?: string;
+  publicUrl?: string;
+}): Promise<{
   started: boolean;
   url?: string;
   error?: string;
@@ -267,7 +270,7 @@ export async function startCloudflaredTunnelDaemon(): Promise<{
     return { started: false, error: "Cloudflare tunnel runs on your local GPU PC." };
   }
   const existing = getLocalTunnelState();
-  if (existing) {
+  if (existing && !opts?.token) {
     return { started: true, url: existing.url };
   }
   if (!findCloudflaredBinary()) {
@@ -280,7 +283,12 @@ export async function startCloudflaredTunnelDaemon(): Promise<{
   const { gatewayPort } = resolveGatewayConfig();
   const child = spawn(process.execPath, [scriptPath], {
     cwd: process.cwd(),
-    env: { ...process.env, GATEWAY_PORT: String(gatewayPort) },
+    env: {
+      ...process.env,
+      GATEWAY_PORT: String(gatewayPort),
+      ...(opts?.token ? { CLOUDFLARE_TUNNEL_TOKEN: opts.token } : {}),
+      ...(opts?.publicUrl ? { CLOUDFLARE_TUNNEL_PUBLIC_URL: opts.publicUrl } : {}),
+    },
     stdio: "ignore",
     windowsHide: true,
     detached: true,

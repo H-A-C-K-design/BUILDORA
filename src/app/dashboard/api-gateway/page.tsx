@@ -59,6 +59,8 @@ export default function ApiGatewayPage() {
   const [selectedModel, setSelectedModel] = useState("buildora-web-1.5b-local");
   const [tunnelUrlInput, setTunnelUrlInput] = useState("");
   const [tunnelKeyInput, setTunnelKeyInput] = useState("");
+  const [cfTokenInput, setCfTokenInput] = useState("");
+  const [cfPublicUrlInput, setCfPublicUrlInput] = useState("");
 
   const [label, setLabel] = useState("");
   const [partnerName, setPartnerName] = useState("");
@@ -149,6 +151,11 @@ export default function ApiGatewayPage() {
           model: selectedModel,
           ...(action === "save-tunnel"
             ? { tunnelUrl: tunnelUrlInput.trim(), tunnelApiKey: tunnelKeyInput.trim() || undefined }
+            : action === "start-tunnel" && cfTokenInput.trim()
+            ? {
+                cloudflareToken: cfTokenInput.trim(),
+                cloudflarePublicUrl: cfPublicUrlInput.trim() || undefined,
+              }
             : {}),
         }),
       });
@@ -547,7 +554,30 @@ const res = await client.chat.completions.create({
                       : "Expose Public HTTPS Tunnel & Link Render"}
                   </button>
                 )}
-                {diag?.localTunnelUrl && (
+                {diag?.cloudflaredAvailable && !diag?.localTunnelUrl && (
+                <div className="space-y-2 rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] p-2.5">
+                  <p className="text-[11px] font-medium text-[#111827]">
+                    Optional Named Cloudflare Tunnel (leave blank for instant quick HTTPS URL)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="password"
+                      value={cfTokenInput}
+                      onChange={(e) => setCfTokenInput(e.target.value)}
+                      placeholder="Named Tunnel Connector Token (eyJ...)"
+                      className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-mono"
+                    />
+                    <input
+                      type="url"
+                      value={cfPublicUrlInput}
+                      onChange={(e) => setCfPublicUrlInput(e.target.value)}
+                      placeholder="Public route (e.g. https://gpu.yourdomain.com)"
+                      className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+              {diag?.localTunnelUrl && (
                   <button
                     type="button"
                     disabled={busyAction !== null}
@@ -568,6 +598,29 @@ const res = await client.chat.completions.create({
                   </button>
                 )}
               </div>
+              {diag?.cloudflaredAvailable && !diag?.localTunnelUrl && (
+                <div className="space-y-2 rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] p-2.5">
+                  <p className="text-[11px] font-medium text-[#111827]">
+                    Optional Named Cloudflare Tunnel (leave blank for instant quick HTTPS URL)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="password"
+                      value={cfTokenInput}
+                      onChange={(e) => setCfTokenInput(e.target.value)}
+                      placeholder="Named Tunnel Connector Token (eyJ...)"
+                      className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-mono"
+                    />
+                    <input
+                      type="url"
+                      value={cfPublicUrlInput}
+                      onChange={(e) => setCfPublicUrlInput(e.target.value)}
+                      placeholder="Public route (e.g. https://gpu.yourdomain.com)"
+                      className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-mono"
+                    />
+                  </div>
+                </div>
+              )}
               {diag?.localTunnelUrl && (
                 <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 font-mono break-all">
                   Live Public HTTPS Gateway URL (auto-linked to Render): {diag.localTunnelUrl}/v1

@@ -36,6 +36,8 @@ const actionSchema = z.object({
   model: z.enum(["buildora-web-1.5b-local", "qwen2.5-coder-7b-local"]).optional(),
   tunnelUrl: z.string().trim().optional(),
   tunnelApiKey: z.string().trim().optional(),
+  cloudflareToken: z.string().trim().optional(),
+  cloudflarePublicUrl: z.string().trim().optional(),
 });
 
 async function saveEncryptedTunnel(opts: {
@@ -167,9 +169,17 @@ export async function POST(req: Request) {
       }
 
       if (body.action === "start-tunnel") {
-        const t = await startCloudflaredTunnelDaemon();
+        let publicOrigin: string | undefined;
+        if (body.cloudflarePublicUrl) {
+          const parsedPublic = await assertSafeExternalHttpUrl(body.cloudflarePublicUrl);
+          publicOrigin = parsedPublic.origin;
+        }
+        const t = await startCloudflaredTunnelDaemon({
+          token: body.cloudflareToken,
+          publicUrl: publicOrigin,
+        });
         results.tunnel = t;
-        if (t.started && t.url) {
+        if (t.started && t.url && t.url.startsWith("https://")) {
           await saveEncryptedTunnel({
             userId: user.id,
             originUrl: t.url,
