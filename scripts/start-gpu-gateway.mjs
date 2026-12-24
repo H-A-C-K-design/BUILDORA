@@ -193,8 +193,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     const gpu = await checkGpuHealth();
-    if (!gpu.online) {
-      // Fallback transparently to Next.js API handler which can auto-boot local GPU if safe
+    const isKnownLocalModel =
+      targetModel === "buildora-web-1.5b-local" || targetModel === "qwen2.5-coder-7b-local";
+    const needsHotSwap =
+      isKnownLocalModel && gpu.models.length > 0 && !gpu.models.includes(targetModel);
+
+    if (!gpu.online || needsHotSwap) {
+      // Auto-boot or hot-swap requested local GPU model cleanly via Next.js runtime
       try {
         const nextV1Res = await fetch(`${APP_URL}/api${pathname}${reqUrl.search}`, {
           method,

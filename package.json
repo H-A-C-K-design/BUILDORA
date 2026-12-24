@@ -14,6 +14,7 @@
     "gateway:start": "node scripts/start-gpu-gateway.mjs",
     "gateway:all": "node scripts/start-gpu-gateway.mjs --with-gpu",
     "gateway:nginx": "node scripts/start-nginx-gateway.mjs",
+    "gateway:tunnel": "node scripts/start-cloudflared-tunnel.mjs",
     "train:dataset": "node scripts/build-training-dataset.mjs",
     "train:local": "python training/train_qlora.py",
     "train:export": "node scripts/export-trained-gguf.mjs",

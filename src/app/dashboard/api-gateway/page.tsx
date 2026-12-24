@@ -34,6 +34,8 @@ interface GatewayDiagnostics {
   remoteTunnelConfigured: boolean;
   remoteTunnelUrl: string | null;
   remoteTunnelError: string | null;
+  cloudflaredAvailable: boolean;
+  localTunnelUrl: string | null;
 }
 
 interface PartnerCredential {
@@ -89,6 +91,7 @@ export default function ApiGatewayPage() {
         }
         const preferredBaseUrl =
           nextDiag?.remoteTunnelUrl ||
+          (nextDiag?.localTunnelUrl ? `${nextDiag.localTunnelUrl}/v1` : null) ||
           (nextDiag?.serverless && typeof window !== "undefined"
             ? `${window.location.origin}/api/v1`
             : gwJson.config?.gatewayPublicUrl);
@@ -124,7 +127,15 @@ export default function ApiGatewayPage() {
   };
 
   const runGatewayAction = async (
-    action: "start-gateway" | "stop-gateway" | "start-gpu" | "start-all" | "save-tunnel" | "clear-tunnel"
+    action:
+      | "start-gateway"
+      | "stop-gateway"
+      | "start-gpu"
+      | "start-all"
+      | "save-tunnel"
+      | "clear-tunnel"
+      | "start-tunnel"
+      | "stop-tunnel"
   ) => {
     setBusyAction(action);
     setError(null);
@@ -165,6 +176,8 @@ export default function ApiGatewayPage() {
       setDiag(json.diagnostics ?? null);
       if (json.diagnostics?.remoteTunnelUrl) {
         setGatewayPublicUrl(json.diagnostics.remoteTunnelUrl);
+      } else if (json.diagnostics?.localTunnelUrl) {
+        setGatewayPublicUrl(`${json.diagnostics.localTunnelUrl}/v1`);
       }
     } finally {
       setBusyAction(null);
@@ -521,6 +534,29 @@ const res = await client.chat.completions.create({
                 >
                   {busyAction === "start-all" ? "Starting..." : "Start GPU + Proxy Gateway"}
                 </button>
+                {diag?.cloudflaredAvailable && !diag?.localTunnelUrl && (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void runGatewayAction("start-tunnel")}
+                    className="rounded-xl bg-[#111827] hover:bg-[#1F2937] disabled:opacity-40 text-white px-4 py-2 text-xs font-medium cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    {busyAction === "start-tunnel"
+                      ? "Exposing HTTPS Tunnel..."
+                      : "Expose Public HTTPS Tunnel & Link Render"}
+                  </button>
+                )}
+                {diag?.localTunnelUrl && (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void runGatewayAction("stop-tunnel")}
+                    className="rounded-xl border border-[#E5E7EB] bg-white hover:bg-rose-50 hover:text-rose-700 px-3 py-2 text-xs font-medium cursor-pointer"
+                  >
+                    Stop Public Tunnel
+                  </button>
+                )}
                 {diag?.gatewayReachable && (
                   <button
                     type="button"
@@ -532,6 +568,11 @@ const res = await client.chat.completions.create({
                   </button>
                 )}
               </div>
+              {diag?.localTunnelUrl && (
+                <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 font-mono break-all">
+                  Live Public HTTPS Gateway URL (auto-linked to Render): {diag.localTunnelUrl}/v1
+                </p>
+              )}
             </>
           )}
         </div>

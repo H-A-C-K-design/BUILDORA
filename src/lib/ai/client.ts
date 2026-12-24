@@ -455,7 +455,10 @@ async function resolveCustomEndpointConfig(
   const explicitBase = isTrainedWeb
     ? process.env.CUSTOM_TRAINED_LLM_BASE_URL?.trim() || process.env.CUSTOM_LLM_BASE_URL?.trim()
     : process.env.CUSTOM_LLM_BASE_URL?.trim();
-  const savedTunnel = !explicitBase ? await resolveUserGpuTunnel(userId) : null;
+  const savedTunnel =
+    !explicitBase && isServerlessRuntime()
+      ? await resolveUserGpuTunnel(userId)
+      : null;
   const baseUrl =
     explicitBase ||
     savedTunnel?.baseUrl ||
@@ -514,9 +517,8 @@ async function callCustomChatEndpoint(opts: {
     }
   }
 
-  let res: Response;
-  try {
-    res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+  const postCustom = async (useJsonFormat: boolean) =>
+    fetch(`${cfg.baseUrl}/chat/completions`, {
       method: "POST",
       cache: "no-store",
       headers: {
@@ -534,12 +536,20 @@ async function callCustomChatEndpoint(opts: {
           },
           { role: "user", content: textParts.join("\n") },
         ],
+        ...(useJsonFormat && opts.jsonSchema ? { response_format: { type: "json_object" } } : {}),
         temperature: 0.2,
         max_tokens: 8192,
         ...(opts.stream ? { stream: true } : {}),
       }),
       signal: opts.signal,
     });
+
+  let res: Response;
+  try {
+    res = await postCustom(true);
+    if (!res.ok && opts.jsonSchema && (res.status === 400 || res.status === 422)) {
+      res = await postCustom(false);
+    }
   } catch (err) {
     if (opts.signal?.aborted) {
       throw err;

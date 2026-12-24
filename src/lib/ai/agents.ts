@@ -54,20 +54,68 @@ export interface AgentStreamEvent {
   data: Record<string, unknown>;
 }
 
+function sanitizeJsonControlChars(input: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && inString) {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      out += ch;
+      continue;
+    }
+    if (inString) {
+      if (ch === "\n") {
+        out += "\\n";
+        continue;
+      }
+      if (ch === "\r") {
+        out += "\\r";
+        continue;
+      }
+      if (ch === "\t") {
+        out += "\\t";
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
 function extractJsonObject(raw: string): Record<string, unknown> {
   const trimmed = raw.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : trimmed;
-  try {
-    return JSON.parse(candidate) as Record<string, unknown>;
-  } catch {
-    const start = candidate.indexOf("{");
-    const end = candidate.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
-    }
-    throw new Error("Model output did not contain valid JSON.");
+  const attempts = [candidate];
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start !== -1 && end > start) {
+    attempts.push(candidate.slice(start, end + 1));
   }
+  for (const snippet of attempts) {
+    try {
+      return JSON.parse(snippet) as Record<string, unknown>;
+    } catch {
+      try {
+        return JSON.parse(sanitizeJsonControlChars(snippet)) as Record<string, unknown>;
+      } catch {
+        // try next snippet
+      }
+    }
+  }
+  throw new Error("Model output did not contain valid JSON.");
 }
 
 async function recordAgentTask(opts: {
@@ -351,7 +399,23 @@ ${
       totalTokensUsed += dbResp.totalTokens;
       activeModel = dbResp.modelUsed;
       finalModelUsed = dbResp.modelUsed;
-      const dbJson = extractJsonObject(dbResp.text);
+      let dbJson: Record<string, unknown>;
+      try {
+        dbJson = extractJsonObject(dbResp.text);
+      } catch {
+        if (opts.onlyAgent === "Database") {
+          throw new Error("Database agent returned invalid JSON schema.");
+        }
+        const cleanedSql = dbResp.text
+          .replace(/^```[a-zA-Z]*\r?\n/, "")
+          .replace(/\r?\n```$/, "")
+          .trim();
+        dbJson = {
+          summary: "Generated database schema",
+          tables: [],
+          migrationSql: cleanedSql,
+        };
+      }
 
       if (dbResp.switchedFrom) {
         yield {

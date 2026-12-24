@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyApiKeyRequest } from "@/lib/security/api-keys";
 import { resolveGatewayConfig } from "@/lib/gateway/runtime";
 import { resolveUserGpuTunnel } from "@/lib/ai/gpu-tunnel";
+import { isServerlessRuntime } from "@/lib/ai/local-runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,9 @@ export async function GET(req: Request) {
   }
 
   const { gpuUpstreamUrl } = resolveGatewayConfig();
-  const savedTunnel = await resolveUserGpuTunnel(auth.credential.user_id);
+  const savedTunnel = isServerlessRuntime()
+    ? await resolveUserGpuTunnel(auth.credential.user_id)
+    : null;
   const modelsEndpoint = savedTunnel?.baseUrl
     ? `${savedTunnel.baseUrl}/models`
     : gpuUpstreamUrl

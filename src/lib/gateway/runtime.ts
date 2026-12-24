@@ -33,10 +33,13 @@ export interface GatewayDiagnostics {
   remoteTunnelConfigured: boolean;
   remoteTunnelUrl: string | null;
   remoteTunnelError: string | null;
+  cloudflaredAvailable: boolean;
+  localTunnelUrl: string | null;
 }
 
 declare global {
   var __buildoraGatewayChild: ChildProcess | undefined;
+  var __buildoraTunnelChild: ChildProcess | undefined;
 }
 
 export function resolveGatewayConfig(): {
@@ -94,11 +97,13 @@ export async function getGatewayDiagnostics(userId?: string): Promise<GatewayDia
   );
   const nginxBinaryPath = findInstalledNginxBinary();
 
-  const savedTunnel = await resolveUserGpuTunnel(userId);
+  const savedTunnel = isServerlessRuntime() ? await resolveUserGpuTunnel(userId) : null;
   const remoteBase =
     savedTunnel?.baseUrl ||
     (gpuUpstreamUrl && !isLoopbackUrl(gpuUpstreamUrl) ? `${gpuUpstreamUrl}/v1` : null);
   const remoteOrigin = remoteBase ? remoteBase.replace(/\/v1\/?$/, "") : null;
+  const localTunnelState = isServerlessRuntime() ? null : getLocalTunnelState();
+  const cloudflaredAvailable = isServerlessRuntime() ? false : Boolean(findCloudflaredBinary());
 
   let gpuReachable = false;
   let gpuModels: string[] = [];
@@ -215,7 +220,113 @@ export async function getGatewayDiagnostics(userId?: string): Promise<GatewayDia
     remoteTunnelConfigured: Boolean(remoteBase),
     remoteTunnelUrl: remoteBase,
     remoteTunnelError,
+    cloudflaredAvailable,
+    localTunnelUrl: localTunnelState?.url ?? null,
   };
+}
+
+export function findCloudflaredBinary(): string | null {
+  if (isServerlessRuntime()) return null;
+  const candidates = [
+    process.env.CLOUDFLARED_BIN?.trim() || "",
+    "C:\\Program Files (x86)\\cloudflared\\cloudflared.exe",
+    "C:\\Program Files\\cloudflared\\cloudflared.exe",
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  return null;
+}
+
+export function getLocalTunnelState(): { url: string; pid: number } | null {
+  const statePath = path.join(process.cwd(), ".buildora-models", ".tunnel-state.json");
+  if (!fs.existsSync(statePath)) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(statePath, "utf8")) as { pid?: number; url?: string };
+    if (typeof data.pid !== "number" || !data.url) return null;
+    try {
+      process.kill(data.pid, 0);
+      return { pid: data.pid, url: data.url };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === "EPERM") return { pid: data.pid, url: data.url };
+      fs.unlinkSync(statePath);
+      return null;
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function startCloudflaredTunnelDaemon(): Promise<{
+  started: boolean;
+  url?: string;
+  error?: string;
+}> {
+  if (isServerlessRuntime()) {
+    return { started: false, error: "Cloudflare tunnel runs on your local GPU PC." };
+  }
+  const existing = getLocalTunnelState();
+  if (existing) {
+    return { started: true, url: existing.url };
+  }
+  if (!findCloudflaredBinary()) {
+    return {
+      started: false,
+      error: "cloudflared.exe is not installed. Run: winget install Cloudflare.cloudflared",
+    };
+  }
+  const scriptPath = path.join(process.cwd(), "scripts", "start-cloudflared-tunnel.mjs");
+  const { gatewayPort } = resolveGatewayConfig();
+  const child = spawn(process.execPath, [scriptPath], {
+    cwd: process.cwd(),
+    env: { ...process.env, GATEWAY_PORT: String(gatewayPort) },
+    stdio: "ignore",
+    windowsHide: true,
+    detached: true,
+  });
+  child.unref();
+  globalThis.__buildoraTunnelChild = child;
+
+  const deadline = Date.now() + 18_000;
+  while (Date.now() < deadline) {
+    const st = getLocalTunnelState();
+    if (st?.url) {
+      return { started: true, url: st.url };
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return { started: false, error: "Timed out waiting for Cloudflare Tunnel URL." };
+}
+
+export function stopCloudflaredTunnelDaemon(): boolean {
+  const child = globalThis.__buildoraTunnelChild;
+  if (child && !child.killed) {
+    try {
+      child.kill();
+    } catch {
+      // ignore
+    }
+    globalThis.__buildoraTunnelChild = undefined;
+  }
+  const st = getLocalTunnelState();
+  if (st?.pid) {
+    try {
+      process.kill(st.pid);
+    } catch {
+      // ignore
+    }
+  }
+  const statePath = path.join(process.cwd(), ".buildora-models", ".tunnel-state.json");
+  if (fs.existsSync(statePath)) {
+    try {
+      fs.unlinkSync(statePath);
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+  return Boolean(st);
 }
 
 export async function startNodeGatewayDaemon(): Promise<{
