@@ -554,30 +554,7 @@ const res = await client.chat.completions.create({
                       : "Expose Public HTTPS Tunnel & Link Render"}
                   </button>
                 )}
-                {diag?.cloudflaredAvailable && !diag?.localTunnelUrl && (
-                <div className="space-y-2 rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] p-2.5">
-                  <p className="text-[11px] font-medium text-[#111827]">
-                    Optional Named Cloudflare Tunnel (leave blank for instant quick HTTPS URL)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="password"
-                      value={cfTokenInput}
-                      onChange={(e) => setCfTokenInput(e.target.value)}
-                      placeholder="Named Tunnel Connector Token (eyJ...)"
-                      className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-mono"
-                    />
-                    <input
-                      type="url"
-                      value={cfPublicUrlInput}
-                      onChange={(e) => setCfPublicUrlInput(e.target.value)}
-                      placeholder="Public route (e.g. https://gpu.yourdomain.com)"
-                      className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-mono"
-                    />
-                  </div>
-                </div>
-              )}
-              {diag?.localTunnelUrl && (
+                {diag?.localTunnelUrl && (
                   <button
                     type="button"
                     disabled={busyAction !== null}
