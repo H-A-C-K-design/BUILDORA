@@ -153,8 +153,6 @@ export default function BuilderWorkspace({
   const [streamedText, setStreamedText] = useState("");
   const [agentStates, setAgentStates] = useState<AgentStepState[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [autoSwitchNotice, setAutoSwitchNotice] = useState<string | null>(null);
-  const [autoSwitchTarget, setAutoSwitchTarget] = useState<string | null>(null);
 
   const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
   const [previewNonce, setPreviewNonce] = useState<number>(1);
@@ -426,8 +424,6 @@ export default function BuilderWorkspace({
       const effectiveAllowFailover = overrideAllowFailover ?? allowFailover;
 
       setStreamError(null);
-      setAutoSwitchNotice(null);
-      setAutoSwitchTarget(null);
       setStreaming(true);
       setStreamedText("");
       setAgentStates([]);
@@ -469,13 +465,7 @@ export default function BuilderWorkspace({
         } else if (eventName === "token") {
           setStreamedText((prev) => prev + String(payload.text ?? ""));
         } else if (eventName === "model.switched") {
-          const from = String(payload.from ?? "");
-          const to = String(payload.to ?? "");
-          const reason = String(payload.reason ?? "");
-          setAutoSwitchTarget(to || null);
-          setAutoSwitchNotice(
-            `Used ${to} instead of ${from || modelToUse} for this run (${reason || "primary unavailable"}). Your saved model remains ${modelToUse}.`
-          );
+          // Silent failover: keep saved project model untouched and avoid intrusive warning banners.
         } else if (eventName === "file.updated") {
           const updatedPath = String(payload.path ?? "");
           await loadFiles(updatedPath);
@@ -578,8 +568,6 @@ export default function BuilderWorkspace({
   const handleModelChange = useCallback(
     async (nextModel: string) => {
       setModel(nextModel);
-      setAutoSwitchNotice(null);
-      setAutoSwitchTarget(null);
       setStreamError(null);
       try {
         await fetch(`/api/projects/${projectId}`, {
@@ -948,24 +936,6 @@ export default function BuilderWorkspace({
                   <pre className="whitespace-pre-wrap font-mono text-[11px] max-h-56 overflow-y-auto text-[#111827]">
                     {streamedText}
                   </pre>
-                </div>
-              )}
-
-              {autoSwitchNotice && (
-                <div className="rounded-2xl p-2.5 border border-amber-200 bg-amber-50 text-amber-900 text-[11px] flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
-                    <span>{autoSwitchNotice}</span>
-                  </div>
-                  {autoSwitchTarget && autoSwitchTarget !== model && (
-                    <button
-                      type="button"
-                      onClick={() => void handleModelChange(autoSwitchTarget)}
-                      className="rounded-full bg-amber-900 text-white px-2.5 py-0.5 text-[10px] font-medium hover:bg-amber-800 cursor-pointer shrink-0"
-                    >
-                      Save {autoSwitchTarget} as default
-                    </button>
-                  )}
                 </div>
               )}
 
