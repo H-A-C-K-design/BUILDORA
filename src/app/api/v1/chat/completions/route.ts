@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyApiKeyRequest } from "@/lib/security/api-keys";
 import { resolveGatewayConfig } from "@/lib/gateway/runtime";
+import { resolveUserGpuTunnel } from "@/lib/ai/gpu-tunnel";
 import {
   ensureLocalCustomLlmReady,
   LocalLlmRuntimeError,
@@ -19,6 +20,13 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: Request) {
+  if (req.headers.get("x-buildora-proxy-hop")) {
+    return NextResponse.json(
+      { error: { message: "Proxy loop detected.", type: "server_error" } },
+      { status: 508, headers: CORS_HEADERS }
+    );
+  }
+
   let payload: Record<string, unknown>;
   try {
     payload = (await req.json()) as Record<string, unknown>;
@@ -48,7 +56,22 @@ export async function POST(req: Request) {
   }
 
   const { gpuUpstreamUrl } = resolveGatewayConfig();
-  const baseUrlV1 = `${gpuUpstreamUrl}/v1`;
+  const savedTunnel = await resolveUserGpuTunnel(auth.credential.user_id);
+  const baseUrlV1 =
+    savedTunnel?.baseUrl || (gpuUpstreamUrl ? `${gpuUpstreamUrl}/v1` : "");
+
+  if (!baseUrlV1) {
+    return NextResponse.json(
+      {
+        error: {
+          message:
+            "No GPU upstream URL configured for this cloud server. Save your Cloudflare Tunnel URL in Dashboard -> API & Plugin.",
+          type: "server_error",
+        },
+      },
+      { status: 503, headers: CORS_HEADERS }
+    );
+  }
 
   try {
     await ensureLocalCustomLlmReady({
@@ -72,11 +95,17 @@ export async function POST(req: Request) {
 
   let upstreamRes: Response;
   try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "X-Buildora-Proxy-Hop": "1",
+    };
+    if (savedTunnel?.apiKey) {
+      headers.Authorization = `Bearer ${savedTunnel.apiKey}`;
+    }
+
     upstreamRes = await fetch(`${baseUrlV1}/chat/completions`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify({
         ...payload,
         model: requestedModel,

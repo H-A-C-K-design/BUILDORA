@@ -13,8 +13,11 @@ import {
 } from "@/lib/ai/models";
 import {
   ensureLocalCustomLlmReady,
+  getCloudHostPlatform,
+  isServerlessRuntime,
   LocalLlmRuntimeError,
 } from "@/lib/ai/local-runtime";
+import { resolveUserGpuTunnel } from "@/lib/ai/gpu-tunnel";
 
 export {
   ALLOWED_GEMINI_MODELS,
@@ -440,23 +443,30 @@ async function invokeOpenAiOnce(opts: {
   };
 }
 
-function resolveCustomEndpointConfig(requestedModel: string): {
+async function resolveCustomEndpointConfig(
+  requestedModel: string,
+  userId?: string
+): Promise<{
   baseUrl: string;
   modelName: string;
   apiKey: string;
-} {
+}> {
   const isTrainedWeb = requestedModel === "buildora-web-1.5b-local";
   const explicitBase = isTrainedWeb
     ? process.env.CUSTOM_TRAINED_LLM_BASE_URL?.trim() || process.env.CUSTOM_LLM_BASE_URL?.trim()
     : process.env.CUSTOM_LLM_BASE_URL?.trim();
+  const savedTunnel = !explicitBase ? await resolveUserGpuTunnel(userId) : null;
   const baseUrl =
     explicitBase ||
-    (process.env.VERCEL !== "1" && !process.env.AWS_LAMBDA_FUNCTION_NAME
-      ? "http://127.0.0.1:8090/v1"
-      : "");
+    savedTunnel?.baseUrl ||
+    (!isServerlessRuntime() ? "http://127.0.0.1:8090/v1" : "");
+
   if (!baseUrl) {
+    const cloudPlatform = getCloudHostPlatform();
     throw new AiConfigurationError(
-      "CUSTOM_LLM_BASE_URL is not configured for local/custom LLM hosting.",
+      cloudPlatform
+        ? `Local GPU models (${requestedModel}) cannot run directly inside ${cloudPlatform} cloud hosting. Connect your PC's GPU tunnel URL in Dashboard -> API & Plugin, set CUSTOM_LLM_BASE_URL, or switch to a cloud model.`
+        : "CUSTOM_LLM_BASE_URL is not configured for local/custom LLM hosting.",
       "custom"
     );
   }
@@ -468,11 +478,12 @@ function resolveCustomEndpointConfig(requestedModel: string): {
   return {
     baseUrl: baseUrl.replace(/\/+$/, ""),
     modelName: cleanModel || "qwen2.5-coder-7b-local",
-    apiKey: process.env.CUSTOM_LLM_API_KEY?.trim() || "local-buildora",
+    apiKey: savedTunnel?.apiKey || process.env.CUSTOM_LLM_API_KEY?.trim() || "local-buildora",
   };
 }
 
 async function callCustomChatEndpoint(opts: {
+  userId?: string;
   requestedModel: string;
   systemInstruction: string;
   prompt: string;
@@ -481,7 +492,7 @@ async function callCustomChatEndpoint(opts: {
   stream: boolean;
   signal?: AbortSignal;
 }): Promise<{ res: Response; cfg: { baseUrl: string; modelName: string; apiKey: string } }> {
-  const cfg = resolveCustomEndpointConfig(opts.requestedModel);
+  const cfg = await resolveCustomEndpointConfig(opts.requestedModel, opts.userId);
   try {
     await ensureLocalCustomLlmReady({
       baseUrl: cfg.baseUrl,
@@ -551,6 +562,7 @@ async function callCustomChatEndpoint(opts: {
 }
 
 async function invokeCustomOnce(opts: {
+  userId?: string;
   model: string;
   systemInstruction: string;
   prompt: string;
@@ -559,6 +571,7 @@ async function invokeCustomOnce(opts: {
   signal?: AbortSignal;
 }): Promise<ModelTextResult> {
   const { res } = await callCustomChatEndpoint({
+    userId: opts.userId,
     requestedModel: opts.model,
     systemInstruction: opts.systemInstruction,
     prompt: opts.prompt,
@@ -695,6 +708,7 @@ export async function runTextModel(opts: {
       const result =
         provider === "custom"
           ? await invokeCustomOnce({
+              userId: opts.userId,
               model,
               systemInstruction: opts.systemInstruction,
               prompt: opts.prompt,
@@ -825,6 +839,7 @@ export async function* streamTextModel(opts: {
       const watchdog = createStreamWatchdog(opts.signal);
       try {
         const { res } = await callCustomChatEndpoint({
+          userId: opts.userId,
           requestedModel: model,
           systemInstruction: opts.systemInstruction,
           prompt: opts.prompt,

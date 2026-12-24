@@ -78,3 +78,44 @@ export async function assertSafeExternalPgUrl(rawUrl: string): Promise<URL> {
 
   return parsed;
 }
+
+/**
+ * Validates that an external GPU gateway/tunnel URL uses HTTPS (or public origin),
+ * points to a non-local hostname, and resolves strictly to public IP addresses (SSRF defense).
+ */
+export async function assertSafeExternalHttpUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error("Invalid gateway tunnel URL.");
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new Error("Remote GPU tunnel URLs must use https:// (for example a Cloudflare Tunnel or HTTPS reverse proxy).");
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) {
+    throw new Error("Local or internal hostnames are not permitted for remote cloud tunnels.");
+  }
+
+  if (net.isIP(host)) {
+    if (isPrivateOrRestrictedIp(host)) {
+      throw new Error("Private, loopback, or metadata IP addresses are not permitted.");
+    }
+    return parsed;
+  }
+
+  const records = await dns.lookup(host, { all: true }).catch(() => []);
+  if (records.length === 0) {
+    throw new Error("Tunnel hostname could not be resolved.");
+  }
+  for (const rec of records) {
+    if (isPrivateOrRestrictedIp(rec.address)) {
+      throw new Error("Tunnel hostname resolves to a restricted or private IP address.");
+    }
+  }
+
+  return parsed;
+}

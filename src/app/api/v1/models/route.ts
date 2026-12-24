@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyApiKeyRequest } from "@/lib/security/api-keys";
 import { resolveGatewayConfig } from "@/lib/gateway/runtime";
+import { resolveUserGpuTunnel } from "@/lib/ai/gpu-tunnel";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,13 @@ export async function OPTIONS() {
 }
 
 export async function GET(req: Request) {
+  if (req.headers.get("x-buildora-proxy-hop")) {
+    return NextResponse.json(
+      { error: { message: "Proxy loop detected.", type: "server_error" } },
+      { status: 508, headers: CORS_HEADERS }
+    );
+  }
+
   const auth = await verifyApiKeyRequest({
     headers: req.headers,
     recordUsage: false,
@@ -27,36 +35,48 @@ export async function GET(req: Request) {
   }
 
   const { gpuUpstreamUrl } = resolveGatewayConfig();
+  const savedTunnel = await resolveUserGpuTunnel(auth.credential.user_id);
+  const modelsEndpoint = savedTunnel?.baseUrl
+    ? `${savedTunnel.baseUrl}/models`
+    : gpuUpstreamUrl
+    ? `${gpuUpstreamUrl}/v1/models`
+    : "";
+
   const allowed = auth.credential.allowed_models;
   const fallbackList =
     allowed.includes("*")
       ? ["buildora-web-1.5b-local", "qwen2.5-coder-7b-local"]
       : allowed;
 
-  try {
-    const upstreamRes = await fetch(`${gpuUpstreamUrl}/v1/models`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(2500),
-    });
-    if (upstreamRes.ok) {
-      const json = (await upstreamRes.json()) as {
-        data?: Array<{ id?: string; [k: string]: unknown }>;
-      };
-      const items = (json.data ?? []).filter(
-        (m) => allowed.includes("*") || (m.id && allowed.includes(m.id))
-      );
-      return NextResponse.json(
-        {
-          object: "list",
-          data: items,
-          allowed_models: fallbackList,
-          gpu_status: "online",
-        },
-        { headers: CORS_HEADERS }
-      );
+  if (modelsEndpoint) {
+    try {
+      const headers: Record<string, string> = { "X-Buildora-Proxy-Hop": "1" };
+      if (savedTunnel?.apiKey) headers.Authorization = `Bearer ${savedTunnel.apiKey}`;
+      const upstreamRes = await fetch(modelsEndpoint, {
+        cache: "no-store",
+        headers,
+        signal: AbortSignal.timeout(3000),
+      });
+      if (upstreamRes.ok) {
+        const json = (await upstreamRes.json()) as {
+          data?: Array<{ id?: string; [k: string]: unknown }>;
+        };
+        const items = (json.data ?? []).filter(
+          (m) => allowed.includes("*") || (m.id && allowed.includes(m.id))
+        );
+        return NextResponse.json(
+          {
+            object: "list",
+            data: items,
+            allowed_models: fallbackList,
+            gpu_status: "online",
+          },
+          { headers: CORS_HEADERS }
+        );
+      }
+    } catch {
+      // Upstream offline right now; fall back to allowed model list
     }
-  } catch {
-    // GPU offline right now; still report configured scoped models cleanly
   }
 
   return NextResponse.json(

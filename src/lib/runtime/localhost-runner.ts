@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { getCloudHostPlatform } from "@/lib/ai/local-runtime";
 import { listProjectFiles } from "@/lib/db/firestore-store";
 import { bundleProjectPreview } from "@/lib/preview/bundler";
 import { sanitizeRelativeProjectPath } from "@/lib/security/paths";
@@ -68,11 +69,11 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 export function isLocalhostExecutionSupported(): { supported: boolean; reason?: string } {
-  if (process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+  const cloudPlatform = getCloudHostPlatform();
+  if (cloudPlatform) {
     return {
       supported: false,
-      reason:
-        "Localhost child servers run only in local Buildora Studio mode (not inside read-only serverless functions). Use Sandboxed Preview or Export ZIP.",
+      reason: `Localhost child servers run only in local Buildora Studio mode (not inside ${cloudPlatform} cloud hosting). Use Sandboxed Preview or Export ZIP.`,
     };
   }
   return { supported: true };

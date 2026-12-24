@@ -29,7 +29,10 @@ import {
   sanitizeRelativeProjectPath,
   validateGithubRepoUrl,
 } from "../src/lib/security/paths.ts";
-import { assertSafeExternalPgUrl } from "../src/lib/security/network.ts";
+import {
+  assertSafeExternalHttpUrl,
+  assertSafeExternalPgUrl,
+} from "../src/lib/security/network.ts";
 import { checkRateLimit } from "../src/lib/security/rate-limit.ts";
 
 test("Model router resolves Gemini 4, OpenAI, and Anthropic Claude models", () => {
@@ -206,6 +209,32 @@ test("Partner API key generator hashes credentials safely and enforces revocatio
   });
   assert.equal(expired.ok, false);
   if (!expired.ok) assert.equal(expired.status, 403);
+});
+
+test("Cloud host guardrail blocks loopback local GPU spawns on Render as well as Vercel", async () => {
+  const prevRender = process.env.RENDER;
+  process.env.RENDER = "true";
+  try {
+    await assert.rejects(
+      () =>
+        ensureLocalCustomLlmReady({
+          baseUrl: "http://127.0.0.1:8090/v1",
+          requestedModel: "buildora-web-1.5b-local",
+          modelName: "buildora-web-1.5b-local",
+        }),
+      (err: unknown) =>
+        err instanceof LocalLlmRuntimeError && err.message.includes("from Render cloud")
+    );
+  } finally {
+    if (prevRender !== undefined) process.env.RENDER = prevRender;
+    else delete process.env.RENDER;
+  }
+
+  await assert.rejects(() => assertSafeExternalHttpUrl("http://example.com"));
+  await assert.rejects(() => assertSafeExternalHttpUrl("https://127.0.0.1:8088"));
+  await assert.rejects(() => assertSafeExternalHttpUrl("https://169.254.169.254/latest"));
+  await assert.rejects(() => assertSafeExternalHttpUrl("https://localhost:8088"));
+  await assert.rejects(() => assertSafeExternalHttpUrl("https://gpu.internal/v1"));
 });
 
 test("Serverless guardrail blocks loopback custom LLM URLs explicitly", async () => {

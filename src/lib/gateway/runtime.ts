@@ -1,7 +1,14 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { getActiveTrainingLock, isServerlessRuntime } from "@/lib/ai/local-runtime";
+import {
+  getActiveTrainingLock,
+  getCloudHostPlatform,
+  isLoopbackUrl,
+  isServerlessRuntime,
+  type CloudHostPlatform,
+} from "@/lib/ai/local-runtime";
+import { resolveUserGpuTunnel } from "@/lib/ai/gpu-tunnel";
 
 export interface GatewayStateFile {
   pid?: number;
@@ -12,6 +19,7 @@ export interface GatewayStateFile {
 
 export interface GatewayDiagnostics {
   serverless: boolean;
+  cloudHost: CloudHostPlatform | null;
   gpuPort: number;
   gpuReachable: boolean;
   gpuModels: string[];
@@ -19,9 +27,12 @@ export interface GatewayDiagnostics {
   gpuTrainingPid: number | null;
   gatewayPort: number;
   gatewayReachable: boolean;
-  gatewayEngine: "nginx" | "buildora-node-proxy" | "offline";
+  gatewayEngine: "nginx" | "buildora-node-proxy" | "remote-tunnel" | "offline";
   nginxBinaryPath: string | null;
   nginxConfigExists: boolean;
+  remoteTunnelConfigured: boolean;
+  remoteTunnelUrl: string | null;
+  remoteTunnelError: string | null;
 }
 
 declare global {
@@ -37,7 +48,7 @@ export function resolveGatewayConfig(): {
   const gpuBase =
     process.env.CUSTOM_TRAINED_LLM_BASE_URL?.trim() ||
     process.env.CUSTOM_LLM_BASE_URL?.trim() ||
-    "http://127.0.0.1:8090/v1";
+    (!isServerlessRuntime() ? "http://127.0.0.1:8090/v1" : "");
   const gpuUpstreamUrl = gpuBase.replace(/\/v1\/?$/, "").replace(/\/+$/, "");
   const gatewayPublicUrl =
     process.env.BUILDORA_GATEWAY_PUBLIC_URL?.trim() ||
@@ -74,24 +85,43 @@ export function findInstalledNginxBinary(): string | null {
   return null;
 }
 
-export async function getGatewayDiagnostics(): Promise<GatewayDiagnostics> {
+export async function getGatewayDiagnostics(userId?: string): Promise<GatewayDiagnostics> {
   const { gatewayPort, gpuUpstreamUrl } = resolveGatewayConfig();
-  const lock = getActiveTrainingLock();
+  const cloudHost = getCloudHostPlatform();
+  const lock = isServerlessRuntime() ? null : getActiveTrainingLock();
   const nginxConfigExists = fs.existsSync(
     path.join(process.cwd(), "nginx", "buildora-gpu.conf")
   );
   const nginxBinaryPath = findInstalledNginxBinary();
 
+  const savedTunnel = await resolveUserGpuTunnel(userId);
+  const remoteBase =
+    savedTunnel?.baseUrl ||
+    (gpuUpstreamUrl && !isLoopbackUrl(gpuUpstreamUrl) ? `${gpuUpstreamUrl}/v1` : null);
+  const remoteOrigin = remoteBase ? remoteBase.replace(/\/v1\/?$/, "") : null;
+
   let gpuReachable = false;
   let gpuModels: string[] = [];
   let gatewayReachable = false;
   let gatewayEngine: GatewayDiagnostics["gatewayEngine"] = "offline";
+  let remoteTunnelError: string | null = null;
 
-  if (!isServerlessRuntime()) {
+  const targetModelsUrl = remoteBase
+    ? `${remoteBase}/models`
+    : gpuUpstreamUrl
+    ? `${gpuUpstreamUrl}/v1/models`
+    : "";
+
+  if (targetModelsUrl) {
     try {
-      const r = await fetch(`${gpuUpstreamUrl}/v1/models`, {
+      const headers: Record<string, string> = {};
+      if (savedTunnel?.apiKey) {
+        headers.Authorization = `Bearer ${savedTunnel.apiKey}`;
+      }
+      const r = await fetch(targetModelsUrl, {
         cache: "no-store",
-        signal: AbortSignal.timeout(1500),
+        headers,
+        signal: AbortSignal.timeout(3000),
       });
       if (r.ok) {
         gpuReachable = true;
@@ -107,11 +137,44 @@ export async function getGatewayDiagnostics(): Promise<GatewayDiagnostics> {
             ].filter(Boolean)
           )
         );
+        if (remoteOrigin) {
+          gatewayReachable = true;
+          gatewayEngine = "remote-tunnel";
+        }
+      } else if (remoteOrigin) {
+        remoteTunnelError = `Remote GPU tunnel returned HTTP ${r.status}`;
+      }
+    } catch (err) {
+      if (remoteOrigin) {
+        remoteTunnelError = `Tunnel unreachable (${err instanceof Error ? err.message : "offline"})`;
+      }
+    }
+  }
+
+  if (remoteOrigin) {
+    try {
+      const gwRes = await fetch(`${remoteOrigin}/health`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(2500),
+      });
+      if (gwRes.ok) {
+        gatewayReachable = true;
+        const body = (await gwRes.json().catch(() => ({}))) as {
+          engine?: string;
+          gpuOnline?: boolean;
+          models?: string[];
+        };
+        const headerEngine = gwRes.headers.get("x-gateway-engine") || body.engine || "";
+        gatewayEngine = headerEngine.includes("nginx") ? "nginx" : "remote-tunnel";
+        if (body.gpuOnline && Array.isArray(body.models) && body.models.length > 0) {
+          gpuReachable = true;
+          gpuModels = Array.from(new Set([...gpuModels, ...body.models]));
+        }
       }
     } catch {
-      // GPU offline
+      // Optional /health endpoint on direct llama-server tunnels may be absent
     }
-
+  } else if (!isServerlessRuntime()) {
     try {
       const gwRes = await fetch(`http://127.0.0.1:${gatewayPort}/health`, {
         cache: "no-store",
@@ -131,13 +194,14 @@ export async function getGatewayDiagnostics(): Promise<GatewayDiagnostics> {
 
   let parsedGpuPort = 8090;
   try {
-    parsedGpuPort = Number(new URL(gpuUpstreamUrl).port || 8090);
+    parsedGpuPort = gpuUpstreamUrl ? Number(new URL(gpuUpstreamUrl).port || 8090) : 8090;
   } catch {
     parsedGpuPort = 8090;
   }
 
   return {
     serverless: isServerlessRuntime(),
+    cloudHost,
     gpuPort: parsedGpuPort,
     gpuReachable,
     gpuModels,
@@ -148,6 +212,9 @@ export async function getGatewayDiagnostics(): Promise<GatewayDiagnostics> {
     gatewayEngine,
     nginxBinaryPath,
     nginxConfigExists,
+    remoteTunnelConfigured: Boolean(remoteBase),
+    remoteTunnelUrl: remoteBase,
+    remoteTunnelError,
   };
 }
 
@@ -157,11 +224,12 @@ export async function startNodeGatewayDaemon(): Promise<{
   port: number;
   error?: string;
 }> {
-  if (isServerlessRuntime()) {
+  const cloudPlatform = getCloudHostPlatform();
+  if (cloudPlatform) {
     return {
       started: false,
       port: 8088,
-      error: "Local reverse-proxy daemons run only on your local GPU workstation.",
+      error: `Local reverse-proxy daemons cannot spawn inside ${cloudPlatform} cloud containers. Run 'npm run gateway:all' on your GPU PC and connect its HTTPS tunnel URL below.`,
     };
   }
 

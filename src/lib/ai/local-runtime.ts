@@ -60,8 +60,35 @@ declare global {
   var __buildoraLocalLlmBootPromise: Promise<void> | undefined;
 }
 
+export type CloudHostPlatform =
+  | "Vercel"
+  | "Render"
+  | "AWS Lambda"
+  | "Railway"
+  | "Fly.io"
+  | "Cloud Run";
+
+export function getCloudHostPlatform(): CloudHostPlatform | null {
+  if (process.env.VERCEL === "1") return "Vercel";
+  if (
+    Boolean(process.env.RENDER) ||
+    Boolean(process.env.RENDER_SERVICE_ID) ||
+    Boolean(process.env.RENDER_EXTERNAL_HOSTNAME) ||
+    process.cwd().replace(/\\/g, "/").startsWith("/opt/render")
+  ) {
+    return "Render";
+  }
+  if (Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME)) return "AWS Lambda";
+  if (Boolean(process.env.RAILWAY_ENVIRONMENT) || Boolean(process.env.RAILWAY_PROJECT_ID)) {
+    return "Railway";
+  }
+  if (Boolean(process.env.FLY_APP_NAME)) return "Fly.io";
+  if (Boolean(process.env.K_SERVICE)) return "Cloud Run";
+  return null;
+}
+
 export function isServerlessRuntime(): boolean {
-  return process.env.VERCEL === "1" || Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+  return Boolean(getCloudHostPlatform());
 }
 
 export function isLoopbackUrl(urlStr: string): boolean {
@@ -149,10 +176,11 @@ export async function ensureLocalCustomLlmReady(opts: {
   signal?: AbortSignal;
   rootDir?: string;
 }): Promise<void> {
-  if (isServerlessRuntime()) {
+  const cloudPlatform = getCloudHostPlatform();
+  if (cloudPlatform) {
     if (isLoopbackUrl(opts.baseUrl)) {
       throw new LocalLlmRuntimeError(
-        `Local GPU models (${opts.baseUrl}) run on your PC via http://localhost:3000 and cannot be reached from Vercel cloud. Open http://localhost:3000 for local GPU builds, or configure CUSTOM_LLM_BASE_URL to a public HTTPS URL.`
+        `Local GPU models (${opts.baseUrl}) run on your PC via http://localhost:3000 and cannot be reached from ${cloudPlatform} cloud. Connect a public HTTPS tunnel (e.g. cloudflared tunnel --url http://localhost:8088) in Dashboard -> API & Plugin, set CUSTOM_LLM_BASE_URL, or switch to a cloud model.`
       );
     }
     return;
