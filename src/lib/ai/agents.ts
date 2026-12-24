@@ -13,6 +13,7 @@ import {
   streamTextModel,
   type MultimodalAttachment,
 } from "@/lib/ai/client";
+import { isHybridMixModel } from "@/lib/ai/models";
 import { bundleProjectPreview, repairLucideImports } from "@/lib/preview/bundler";
 import {
   computeOverallRisk,
@@ -52,6 +53,29 @@ export interface AgentStreamEvent {
     | "done"
     | "error";
   data: Record<string, unknown>;
+}
+
+function withTimeoutSignal(
+  parentSignal: AbortSignal | undefined,
+  timeoutMs: number
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error("Mix GPU draft timed out")), timeoutMs);
+  const onParentAbort = () => controller.abort(parentSignal?.reason);
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      controller.abort(parentSignal.reason);
+    } else {
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      parentSignal?.removeEventListener("abort", onParentAbort);
+    },
+  };
 }
 
 function sanitizeJsonControlChars(input: string): string {
@@ -201,7 +225,9 @@ export async function* orchestrateBuildWorkflow(opts: {
           .slice(0, 24)
           .map((f) => `--- ${f.path} (${f.language}) ---\n${f.content.slice(0, 6000)}`)
           .join("\n\n");
-  let activeModel = opts.requestedModel || project.preferred_model;
+  const rawRequestedModel = (opts.requestedModel || project.preferred_model || "").trim();
+  const isHybridMix = isHybridMixModel(rawRequestedModel);
+  let activeModel = isHybridMix ? "gemini-3.5-flash-lite" : rawRequestedModel;
   let totalTokensUsed = 0;
   let finalModelUsed = activeModel;
   let nextInteractionId: string | null = opts.previousInteractionId ?? null;
@@ -601,6 +627,59 @@ CRITICAL ENGINEERING & SPEED RULES:
 - NEVER embed real or fake secrets/passwords in source code.
 - Write complete, working code inside every <buildora_file> block.`;
 
+    let localMixDraft = "";
+    let usedLocalMixDraft = false;
+    if (isHybridMix) {
+      yield {
+        type: "agent.status",
+        data: {
+          agent: activeAgent,
+          status: "running",
+          summary: "Mix Mode (1/2): Drafting webpage layout & reveal styles with Local GPU LLM...",
+        },
+      };
+      const mixSignal = withTimeoutSignal(opts.signal, 15_000);
+      try {
+        const draftResp = await runTextModel({
+          userId: opts.userId,
+          requestedModel: "buildora-web-1.5b-local",
+          systemInstruction:
+            "You are the Buildora Local Website Concept Designer. Produce a concise visual layout, color palette, typography hierarchy, section plan, and CSS/IntersectionObserver scroll-reveal animation blueprint (fade-up, staggered cards, parallax/slide reveals) in under 450 words. No preamble.",
+          prompt: `Webpage Request: ${opts.prompt}\nApplication: ${project.name} (${project.application_type})\nPlanned Pages: ${JSON.stringify(plan.pages ?? [])}`,
+          allowFailover: false,
+          signal: mixSignal.signal,
+        });
+        if (draftResp.text.trim()) {
+          localMixDraft = draftResp.text.trim().slice(0, 3500);
+          usedLocalMixDraft = true;
+          totalTokensUsed += draftResp.totalTokens;
+          await recordAiUsage({
+            userId: opts.userId,
+            projectId: opts.projectId,
+            actionType: "agent_mix_local_draft",
+            model: draftResp.modelUsed,
+            promptTokens: draftResp.promptTokens,
+            completionTokens: draftResp.completionTokens,
+            totalTokens: draftResp.totalTokens,
+          });
+        }
+      } catch {
+        // If local GPU or tunnel is unavailable/busy, synthesize cleanly using Gemini API key alone.
+      } finally {
+        mixSignal.cleanup();
+      }
+      yield {
+        type: "agent.status",
+        data: {
+          agent: activeAgent,
+          status: "running",
+          summary: usedLocalMixDraft
+            ? "Mix Mode (2/2): Local GPU draft ready — Gemini API synthesizing full webpage..."
+            : "Mix Mode: Synthesizing full webpage with Gemini API key...",
+        },
+      };
+    }
+
     const fullUserPrompt = `Project Name: ${project.name}
 Application Type: ${project.application_type}
 Framework: ${project.framework}
@@ -613,7 +692,11 @@ ${opts.prompt}
 Architecture Plan:
 ${JSON.stringify(plan, null, 2)}
 
-${generatedSchemaText ? `Generated Schema:\n${generatedSchemaText}\n` : ""}
+${generatedSchemaText ? `Generated Schema:\n${generatedSchemaText}\n` : ""}${
+      localMixDraft
+        ? `\nLocal GPU Website Concept Draft (combine these visual ideas with clean React/TypeScript, Tailwind CSS, and IntersectionObserver scroll-reveal animations):\n${localMixDraft}\n`
+        : ""
+    }
 
 Current Project Files in Firestore:
 ${existingFilesContext}`;
@@ -718,7 +801,11 @@ ${existingFilesContext}`;
           fullAssistantResponse = chunk.fullText;
           nextInteractionId = chunk.interactionId;
           activeModel = chunk.modelUsed;
-          finalModelUsed = chunk.modelUsed;
+          finalModelUsed = isHybridMix
+            ? usedLocalMixDraft
+              ? `mix:local-llm+${chunk.modelUsed}`
+              : `mix:${chunk.modelUsed}`
+            : chunk.modelUsed;
           totalTokensUsed += chunk.totalTokens;
 
           if (chunk.switchedFrom) {

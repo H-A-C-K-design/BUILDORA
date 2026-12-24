@@ -8,6 +8,8 @@ import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/s
 import { bundleProjectPreview, validateLucideImports } from "../src/lib/preview/bundler.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
 import {
+  HYBRID_MIX_MODEL_ID,
+  isHybridMixModel,
   normalizeModelId,
   buildFailoverCandidateList,
   formatModelExhaustionMessage,
@@ -81,6 +83,12 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
   assert.deepEqual(normalizeModelId("buildora-web-1.5b-local"), {
     provider: "custom",
     model: "buildora-web-1.5b-local",
+  });
+  assert.equal(isHybridMixModel(HYBRID_MIX_MODEL_ID), true);
+  assert.equal(isHybridMixModel("gemini-3.5-flash-lite"), false);
+  assert.deepEqual(normalizeModelId(HYBRID_MIX_MODEL_ID), {
+    provider: "gemini",
+    model: "gemini-3.5-flash-lite",
   });
   assert.equal(isLoopbackUrl("http://127.0.0.1:8090/v1"), true);
   assert.equal(isLoopbackUrl("http://localhost:8090/v1"), true);

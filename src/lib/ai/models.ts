@@ -1,3 +1,5 @@
+export const HYBRID_MIX_MODEL_ID = "buildora-mix-llm-gemini" as const;
+
 export const ALLOWED_GEMINI_MODELS = [
   "gemini-4-hydrogen",
   "gemini-4-neon",
@@ -43,6 +45,12 @@ export const SELECTABLE_MODEL_OPTIONS: ReadonlyArray<{
     id: "gemini-3.5-flash-lite",
     label: "gemini-3.5-flash-lite (Recommended)",
     detailedLabel: "gemini-3.5-flash-lite (Recommended · Fast Live)",
+  },
+  {
+    id: HYBRID_MIX_MODEL_ID,
+    label: "Mix LLM + Gemini (Local GPU + Gemini API Key)",
+    detailedLabel:
+      "Mix LLM + Gemini (Dual-Engine: Local GPU Website Draft + Gemini API Synthesis)",
   },
   {
     id: "gemini-4-hydrogen",
@@ -103,11 +111,18 @@ export const SELECTABLE_MODEL_OPTIONS: ReadonlyArray<{
   },
 ];
 
+export function isHybridMixModel(requested?: string | null): boolean {
+  return (requested ?? "").trim() === HYBRID_MIX_MODEL_ID;
+}
+
 export function normalizeModelId(requested?: string | null): {
   provider: "gemini" | "openai" | "anthropic" | "custom";
   model: string;
 } {
   const raw = (requested ?? "gemini-4-hydrogen").trim();
+  if (raw === HYBRID_MIX_MODEL_ID) {
+    return { provider: "gemini", model: "gemini-3.5-flash-lite" };
+  }
   if (
     (ALLOWED_CUSTOM_MODELS as readonly string[]).includes(raw) ||
     raw.startsWith("custom:")
