@@ -699,6 +699,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // 16. gpu_api_keys/{keyId}: Strictly Server Admin SDK only (protects partner API key hashes `key_hash`).
+    match /gpu_api_keys/{keyId} {
+      allow read, write: if false;
+    }
+
     // Deny-by-default wildcard catch-all for any unlisted paths or subcollections
     match /{document=**} {
       allow read, write: if false;

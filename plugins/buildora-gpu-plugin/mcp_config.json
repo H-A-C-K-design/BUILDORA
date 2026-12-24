@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "buildora-gpu-gateway": {
+      "command": "node",
+      "args": ["./mcp-server.mjs"],
+      "env": {
+        "BUILDORA_API_URL": "${BUILDORA_API_URL}",
+        "BUILDORA_API_KEY": "${BUILDORA_API_KEY}",
+        "BUILDORA_MODEL": "buildora-web-1.5b-local"
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "buildora-gpu-plugin",
+  "displayName": "Buildora GPU AI Gateway",
+  "version": "1.0.0",
+  "description": "Connect external IDE agents, apps, and websites to your NGINX-backed Buildora GPU LLM server using scoped partner API credentials.",
+  "suggestedPrompts": [
+    "List the models running on the Buildora GPU gateway",
+    "Generate a responsive landing page using Buildora GPU",
+    "Send a coding prompt to buildora-web-1.5b-local over the GPU gateway"
+  ]
+}

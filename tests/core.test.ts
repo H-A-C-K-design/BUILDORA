@@ -13,6 +13,12 @@ import {
   formatModelExhaustionMessage,
 } from "../src/lib/ai/models.ts";
 import {
+  evaluateCredentialAccess,
+  generatePartnerApiKey,
+  sanitizeApiCredential,
+  type ApiCredentialRecord,
+} from "../src/lib/security/api-key-core.ts";
+import {
   ensureLocalCustomLlmReady,
   getActiveTrainingLock,
   isLoopbackUrl,
@@ -130,6 +136,76 @@ export default function App() {
 
   assert.equal(mixed.success, true, `Bundler failed: ${JSON.stringify(mixed.errors)}`);
   assert.equal(mixed.errors.length, 0);
+});
+
+test("Partner API key generator hashes credentials safely and enforces revocation, expiry, model scope, and RPM limits", () => {
+  const { rawKey, keyHash, keyPrefix } = generatePartnerApiKey();
+  assert.equal(rawKey.startsWith("bld_live_"), true);
+  assert.equal(keyHash.length, 64);
+  assert.equal(keyPrefix.includes("••••"), true);
+  assert.equal(keyHash.includes(rawKey), false);
+
+  const baseRecord: ApiCredentialRecord = {
+    id: `key_test_${Date.now()}`,
+    user_id: "user_1",
+    label: "Partner Test",
+    partner_name: "External Dev",
+    key_prefix: keyPrefix,
+    key_hash: keyHash,
+    allowed_models: ["buildora-web-1.5b-local"],
+    rate_limit_rpm: 2,
+    requests_used: 0,
+    active: true,
+    expires_at: null,
+    last_used_at: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  const dto = sanitizeApiCredential(baseRecord);
+  assert.equal("key_hash" in dto, false);
+
+  // Valid model & within 2 req/min limit
+  assert.equal(
+    evaluateCredentialAccess({ record: baseRecord, requestedModel: "buildora-web-1.5b-local" }).ok,
+    true
+  );
+  assert.equal(
+    evaluateCredentialAccess({ record: baseRecord, requestedModel: "buildora-web-1.5b-local" }).ok,
+    true
+  );
+  // 3rd call hits RPM limit (429)
+  const rpmDenied = evaluateCredentialAccess({
+    record: baseRecord,
+    requestedModel: "buildora-web-1.5b-local",
+  });
+  assert.equal(rpmDenied.ok, false);
+  if (!rpmDenied.ok) assert.equal(rpmDenied.status, 429);
+
+  // Disallowed model check
+  const wrongModel = evaluateCredentialAccess({
+    record: baseRecord,
+    requestedModel: "qwen2.5-coder-7b-local",
+    skipRateLimit: true,
+  });
+  assert.equal(wrongModel.ok, false);
+  if (!wrongModel.ok) assert.equal(wrongModel.status, 403);
+
+  // Revoked check
+  const revoked = evaluateCredentialAccess({
+    record: { ...baseRecord, active: false },
+    skipRateLimit: true,
+  });
+  assert.equal(revoked.ok, false);
+  if (!revoked.ok) assert.equal(revoked.status, 403);
+
+  // Expired check
+  const expired = evaluateCredentialAccess({
+    record: { ...baseRecord, expires_at: "2020-01-01T00:00:00.000Z" },
+    skipRateLimit: true,
+  });
+  assert.equal(expired.ok, false);
+  if (!expired.ok) assert.equal(expired.status, 403);
 });
 
 test("Serverless guardrail blocks loopback custom LLM URLs explicitly", async () => {

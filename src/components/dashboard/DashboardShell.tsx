@@ -16,6 +16,7 @@ import {
   Rocket,
   History,
   Plug,
+  Key,
   Settings,
   LogOut,
   HelpCircle,
@@ -177,6 +178,7 @@ export default function DashboardShell({
     { label: "Deployments", href: "/dashboard/deployments", icon: Rocket },
     { label: "Versions", href: "/dashboard/versions", icon: History },
     { label: "Integrations", href: "/dashboard/integrations", icon: Plug },
+    { label: "API & Plugin", href: "/dashboard/api-gateway", icon: Key },
     { label: "Settings", href: "/dashboard/settings", icon: Settings },
   ];
 

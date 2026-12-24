@@ -1,0 +1,12 @@
+services:
+  buildora-nginx-gateway:
+    image: nginx:1.27-alpine
+    container_name: buildora-nginx-gateway
+    ports:
+      - "${GATEWAY_PORT:-8088}:8088"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./buildora-gpu-docker.conf:/etc/nginx/nginx.conf:ro
+      - ../plugins/buildora-gpu-plugin/sdk:/etc/nginx/buildora-plugin-sdk:ro
+    restart: unless-stopped
