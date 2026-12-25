@@ -134,7 +134,6 @@ export default function BuilderWorkspace({
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [savingFile, setSavingFile] = useState(false);
 
-  const [autoRunLocalhost, setAutoRunLocalhost] = useState(true);
   const [localhostState, setLocalhostState] = useState<LocalhostState | null>(null);
   const [localhostBusy, setLocalhostBusy] = useState(false);
 
@@ -459,7 +458,7 @@ export default function BuilderWorkspace({
           setStreamedText("");
           await loadFiles();
           await loadDiagnostics();
-          if (autoRunLocalhost) {
+          if (localhostState?.supported) {
             void runLocalhostAction("start");
           }
         }
@@ -527,7 +526,7 @@ export default function BuilderWorkspace({
       projectId,
       loadFiles,
       loadDiagnostics,
-      autoRunLocalhost,
+      localhostState?.supported,
       runLocalhostAction,
     ]
   );
@@ -981,18 +980,6 @@ export default function BuilderWorkspace({
                         onChange={(e) => void handleAttachmentPick(e, "image")}
                       />
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setAutoRunLocalhost((v) => !v)}
-                      className={`rounded-full px-2.5 py-1 text-[10px] font-medium cursor-pointer transition-colors ${
-                        autoRunLocalhost
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : "bg-[#F3F4F6] text-[#6B7280]"
-                      }`}
-                      title="Automatically start localhost server after AI generation"
-                    >
-                      Auto-Localhost {autoRunLocalhost ? "On" : "Off"}
-                    </button>
                   </div>
 
                   {streaming ? (
