@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -38,7 +38,7 @@ import {
   Minimize2,
   PanelTopOpen,
 } from "lucide-react";
-import { SELECTABLE_MODEL_OPTIONS } from "@/lib/ai/models";
+import { HYBRID_MIX_MODEL_ID } from "@/lib/ai/models";
 import { FourPointStar } from "@/components/home/RevealPrimitives";
 
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
@@ -91,27 +91,10 @@ interface LocalhostState {
   logs: string[];
 }
 
-const subscribeAutoFailover = (cb: () => void) => {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("storage", cb);
-  window.addEventListener("buildora:failover-change", cb);
-  return () => {
-    window.removeEventListener("storage", cb);
-    window.removeEventListener("buildora:failover-change", cb);
-  };
-};
-
-const getAutoFailoverSnapshot = () =>
-  typeof window === "undefined"
-    ? true
-    : window.localStorage.getItem("buildora:auto-failover") !== "false";
-
-const getAutoFailoverServerSnapshot = () => true;
-
 interface BuilderWorkspaceProps {
   projectId: string;
   projectName: string;
-  preferredModel: string;
+  preferredModel?: string;
   initialPrompt?: string;
   editorOnly?: boolean;
 }
@@ -119,7 +102,6 @@ interface BuilderWorkspaceProps {
 export default function BuilderWorkspace({
   projectId,
   projectName,
-  preferredModel,
   initialPrompt,
   editorOnly = false,
 }: BuilderWorkspaceProps) {
@@ -136,17 +118,6 @@ export default function BuilderWorkspace({
   const [conversations, setConversations] = useState<Array<{ id: string; title: string }>>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [promptInput, setPromptInput] = useState(initialPrompt ?? "");
-  const [prevPreferredProp, setPrevPreferredProp] = useState(preferredModel);
-  const [model, setModel] = useState(preferredModel || "gemini-3.5-flash-lite");
-  if (prevPreferredProp !== preferredModel) {
-    setPrevPreferredProp(preferredModel);
-    setModel(preferredModel || "gemini-3.5-flash-lite");
-  }
-  const allowFailover = useSyncExternalStore(
-    subscribeAutoFailover,
-    getAutoFailoverSnapshot,
-    getAutoFailoverServerSnapshot
-  );
   const [attachments, setAttachments] = useState<AttachmentPayload[]>([]);
 
   const [streaming, setStreaming] = useState(false);
@@ -418,10 +389,8 @@ export default function BuilderWorkspace({
   };
 
   const sendPrompt = useCallback(
-    async (promptText: string, overrideModel?: string, overrideAllowFailover?: boolean) => {
+    async (promptText: string) => {
       if (!promptText.trim() || !conversationId || streaming) return;
-      const modelToUse = overrideModel || model;
-      const effectiveAllowFailover = overrideAllowFailover ?? allowFailover;
 
       setStreamError(null);
       setStreaming(true);
@@ -484,7 +453,7 @@ export default function BuilderWorkspace({
               id: `ast-${Date.now()}`,
               role: "assistant",
               content: text,
-              model_used: String(payload.modelUsed ?? model),
+              model_used: String(payload.modelUsed ?? HYBRID_MIX_MODEL_ID),
             },
           ]);
           setStreamedText("");
@@ -503,8 +472,8 @@ export default function BuilderWorkspace({
           body: JSON.stringify({
             conversationId,
             prompt: promptText,
-            model: modelToUse,
-            allowFailover: effectiveAllowFailover,
+            model: HYBRID_MIX_MODEL_ID,
+            allowFailover: true,
             attachments: sentAttachments,
           }),
           signal: controller.signal,
@@ -556,38 +525,12 @@ export default function BuilderWorkspace({
       streaming,
       attachments,
       projectId,
-      model,
-      allowFailover,
       loadFiles,
       loadDiagnostics,
       autoRunLocalhost,
       runLocalhostAction,
     ]
   );
-
-  const handleModelChange = useCallback(
-    async (nextModel: string) => {
-      setModel(nextModel);
-      setStreamError(null);
-      try {
-        await fetch(`/api/projects/${projectId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ preferredModel: nextModel }),
-        });
-      } catch {
-        // Non-fatal persistence retry on next build
-      }
-    },
-    [projectId]
-  );
-
-  const toggleAutoFailover = useCallback(() => {
-    if (typeof window === "undefined") return;
-    const next = !getAutoFailoverSnapshot();
-    window.localStorage.setItem("buildora:auto-failover", String(next));
-    window.dispatchEvent(new Event("buildora:failover-change"));
-  }, []);
 
   // Safely consume one-time sessionStorage autostart set right before redirect from Create Project
   useEffect(() => {
@@ -885,7 +828,7 @@ export default function BuilderWorkspace({
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1 text-[10px] font-medium opacity-70">
-                    <span>{m.role === "user" ? "You" : `Buildora · ${m.model_used || model}`}</span>
+                    <span>{m.role === "user" ? "You" : "Buildora AI"}</span>
                   </div>
                   <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
                   {Array.isArray(m.attachments) && m.attachments.length > 0 && (
@@ -946,34 +889,16 @@ export default function BuilderWorkspace({
                     <p className="font-semibold">Generation Notice</p>
                     <p>{streamError}</p>
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      {!allowFailover && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (typeof window !== "undefined") {
-                              window.localStorage.setItem("buildora:auto-failover", "true");
-                              window.dispatchEvent(new Event("buildora:failover-change"));
-                            }
-                            setStreamError(null);
-                            void sendPrompt(resumePrompt, undefined, true);
-                          }}
-                          className="rounded-full bg-amber-900 text-white px-3 py-1 text-[10px] font-medium hover:bg-amber-800 cursor-pointer"
-                        >
-                          Turn Auto-Fallback On &amp; Retry
-                        </button>
-                      )}
-                      {model !== "gemini-3.5-flash-lite" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void handleModelChange("gemini-3.5-flash-lite");
-                            void sendPrompt(resumePrompt, "gemini-3.5-flash-lite", true);
-                          }}
-                          className="rounded-full bg-[#111827] text-white px-3 py-1 text-[10px] font-medium hover:bg-[#1F2937] cursor-pointer"
-                        >
-                          Switch to gemini-3.5-flash-lite &amp; Retry
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStreamError(null);
+                          void sendPrompt(resumePrompt);
+                        }}
+                        className="rounded-full bg-[#111827] text-white px-3 py-1 text-[10px] font-medium hover:bg-[#1F2937] cursor-pointer"
+                      >
+                        Retry Generation
+                      </button>
                       {/GEMINI_API_KEY|API key|Integrations|credits|unauthorized/i.test(streamError) && (
                         <Link
                           href="/dashboard/integrations"
@@ -1056,30 +981,6 @@ export default function BuilderWorkspace({
                         onChange={(e) => void handleAttachmentPick(e, "image")}
                       />
                     </label>
-                    <select
-                      value={model}
-                      onChange={(e) => void handleModelChange(e.target.value)}
-                      className="rounded-full bg-[#F3F4F6] px-2.5 py-1 text-[10px] font-mono text-[#374151] focus:outline-none cursor-pointer"
-                      aria-label="Select AI Model"
-                    >
-                      {SELECTABLE_MODEL_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={toggleAutoFailover}
-                      className={`rounded-full px-2.5 py-1 text-[10px] font-medium cursor-pointer transition-colors ${
-                        allowFailover
-                          ? "bg-amber-50 text-amber-800 border border-amber-200"
-                          : "bg-[#F3F4F6] text-[#374151] border border-[#E5E7EB]"
-                      }`}
-                      title="When Off, Buildora uses only your selected model and never switches automatically"
-                    >
-                      Auto-Fallback {allowFailover ? "On" : "Off"}
-                    </button>
                     <button
                       type="button"
                       onClick={() => setAutoRunLocalhost((v) => !v)}

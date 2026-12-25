@@ -175,12 +175,23 @@ export async function ensureLocalCustomLlmReady(opts: {
   modelName: string;
   signal?: AbortSignal;
   rootDir?: string;
+  skipAutoSpawn?: boolean;
 }): Promise<void> {
   const cloudPlatform = getCloudHostPlatform();
   if (cloudPlatform) {
     if (isLoopbackUrl(opts.baseUrl)) {
       throw new LocalLlmRuntimeError(
         `Local GPU models (${opts.baseUrl}) run on your PC via http://localhost:3000 and cannot be reached from ${cloudPlatform} cloud. Connect a public HTTPS tunnel (e.g. cloudflared tunnel --url http://localhost:8088) in Dashboard -> API & Plugin, set CUSTOM_LLM_BASE_URL, or switch to a cloud model.`
+      );
+    }
+    return;
+  }
+
+  if (opts.skipAutoSpawn) {
+    const quickProbe = await probeLocalModelsEndpoint(opts.baseUrl);
+    if (!quickProbe.reachable) {
+      throw new LocalLlmRuntimeError(
+        `Local GPU server is not running at ${opts.baseUrl}; skipping auto-spawn.`
       );
     }
     return;

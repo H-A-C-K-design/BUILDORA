@@ -11,7 +11,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { STARTER_TEMPLATES } from "@/lib/projects/templates";
-import { SELECTABLE_MODEL_OPTIONS } from "@/lib/ai/models";
+import { HYBRID_MIX_MODEL_ID } from "@/lib/ai/models";
 
 const APP_TYPES = [
   "Business Website",
@@ -33,7 +33,6 @@ export default function CreateProjectPage() {
   const [description, setDescription] = useState("");
   const [applicationType, setApplicationType] = useState<string>("SaaS Platform");
   const [framework, setFramework] = useState("Next.js (TypeScript)");
-  const [preferredModel, setPreferredModel] = useState("gemini-3.5-flash-lite");
   const [databasePreference, setDatabasePreference] = useState("Firebase Firestore");
   const [authRequired, setAuthRequired] = useState(true);
   const [initialPrompt, setInitialPrompt] = useState("");
@@ -71,7 +70,7 @@ export default function CreateProjectPage() {
           description,
           applicationType,
           framework,
-          preferredModel,
+          preferredModel: HYBRID_MIX_MODEL_ID,
           databasePreference,
           authRequired,
           creationSource: source,
@@ -201,7 +200,7 @@ export default function CreateProjectPage() {
           />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="space-y-1.5">
             <label className="block font-mono-label text-[10px] uppercase tracking-[0.14em]">
               Preferred Framework
@@ -215,23 +214,6 @@ export default function CreateProjectPage() {
               <option>React + TypeScript</option>
               <option>HTML / CSS / JS</option>
               <option>Python FastAPI + React</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block font-mono-label text-[10px] uppercase tracking-[0.14em]">
-              Preferred AI Model
-            </label>
-            <select
-              value={preferredModel}
-              onChange={(e) => setPreferredModel(e.target.value)}
-              className="w-full bg-white border border-[#141414]/20 px-3 py-2.5 text-xs font-mono"
-            >
-              {SELECTABLE_MODEL_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
             </select>
           </div>
 

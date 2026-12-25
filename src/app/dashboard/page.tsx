@@ -14,13 +14,12 @@ import {
   Cpu,
   Rocket,
   AlertCircle,
-  SlidersHorizontal,
   Paperclip,
   Loader2,
   ExternalLink,
   Code2,
 } from "lucide-react";
-import { SELECTABLE_MODEL_OPTIONS } from "@/lib/ai/models";
+import { HYBRID_MIX_MODEL_ID } from "@/lib/ai/models";
 import { FourPointStar } from "@/components/home/RevealPrimitives";
 
 interface OverviewData {
@@ -91,7 +90,6 @@ export default function DashboardOverviewPage() {
   const [localhostMap, setLocalhostMap] = useState<Map<string, LocalhostSummary>>(new Map());
 
   const [quickPrompt, setQuickPrompt] = useState("");
-  const [selectedModel, setSelectedModel] = useState("gemini-3.5-flash-lite");
   const [selectedFramework, setSelectedFramework] = useState("Next.js (TypeScript)");
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
@@ -144,7 +142,7 @@ export default function DashboardOverviewPage() {
           description: prompt.slice(0, 300),
           applicationType: "SaaS Platform",
           framework: selectedFramework,
-          preferredModel: selectedModel,
+          preferredModel: HYBRID_MIX_MODEL_ID,
           databasePreference: "Firebase Firestore",
           authRequired: true,
           creationSource: "prompt",
@@ -321,22 +319,6 @@ export default function DashboardOverviewPage() {
                     <Paperclip className="w-3 h-3" />
                     <span>Import / Template</span>
                   </Link>
-
-                  <label className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] px-3 py-1.5 text-[11px] font-medium text-[#374151]">
-                    <SlidersHorizontal className="w-3 h-3" />
-                    <select
-                      value={selectedModel}
-                      onChange={(e) => setSelectedModel(e.target.value)}
-                      className="bg-transparent focus:outline-none cursor-pointer"
-                      aria-label="Select AI Model"
-                    >
-                      {SELECTABLE_MODEL_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
 
                   <select
                     value={selectedFramework}

@@ -238,6 +238,17 @@ test("Cloud host guardrail blocks loopback local GPU spawns on Render as well as
     else delete process.env.RENDER;
   }
 
+  await assert.rejects(
+    () =>
+      ensureLocalCustomLlmReady({
+        baseUrl: "http://127.0.0.1:18999/v1",
+        requestedModel: "buildora-web-1.5b-local",
+        modelName: "buildora-web-1.5b-local",
+        skipAutoSpawn: true,
+      }),
+    (err: unknown) =>
+      err instanceof LocalLlmRuntimeError && err.message.includes("skipping auto-spawn")
+  );
   await assert.rejects(() => assertSafeExternalHttpUrl("http://example.com"));
   await assert.rejects(() => assertSafeExternalHttpUrl("https://127.0.0.1:8088"));
   await assert.rejects(() => assertSafeExternalHttpUrl("https://169.254.169.254/latest"));

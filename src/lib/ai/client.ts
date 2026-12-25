@@ -494,6 +494,7 @@ async function callCustomChatEndpoint(opts: {
   jsonSchema?: Record<string, unknown>;
   stream: boolean;
   signal?: AbortSignal;
+  skipAutoSpawn?: boolean;
 }): Promise<{ res: Response; cfg: { baseUrl: string; modelName: string; apiKey: string } }> {
   const cfg = await resolveCustomEndpointConfig(opts.requestedModel, opts.userId);
   try {
@@ -502,6 +503,7 @@ async function callCustomChatEndpoint(opts: {
       requestedModel: opts.requestedModel,
       modelName: cfg.modelName,
       signal: opts.signal,
+      skipAutoSpawn: opts.skipAutoSpawn,
     });
   } catch (err) {
     if (err instanceof LocalLlmRuntimeError) {
@@ -579,6 +581,7 @@ async function invokeCustomOnce(opts: {
   attachments?: MultimodalAttachment[];
   jsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
+  skipAutoSpawn?: boolean;
 }): Promise<ModelTextResult> {
   const { res } = await callCustomChatEndpoint({
     userId: opts.userId,
@@ -589,6 +592,7 @@ async function invokeCustomOnce(opts: {
     jsonSchema: opts.jsonSchema,
     stream: false,
     signal: opts.signal,
+    skipAutoSpawn: opts.skipAutoSpawn,
   });
 
   const json = (await res.json()) as {
@@ -690,6 +694,7 @@ export async function runTextModel(opts: {
   jsonSchema?: Record<string, unknown>;
   allowFailover?: boolean;
   signal?: AbortSignal;
+  skipAutoSpawn?: boolean;
 }): Promise<ModelTextResult> {
   const { provider: initialProvider, model: initialModel } = normalizeModelId(
     opts.requestedModel
@@ -725,6 +730,7 @@ export async function runTextModel(opts: {
               attachments: opts.attachments,
               jsonSchema: opts.jsonSchema,
               signal: attemptSignal,
+              skipAutoSpawn: opts.skipAutoSpawn,
             })
           : provider === "anthropic"
           ? await invokeAnthropicOnce({

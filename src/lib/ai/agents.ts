@@ -648,6 +648,7 @@ CRITICAL ENGINEERING & SPEED RULES:
           prompt: `Webpage Request: ${opts.prompt}\nApplication: ${project.name} (${project.application_type})\nPlanned Pages: ${JSON.stringify(plan.pages ?? [])}`,
           allowFailover: false,
           signal: mixSignal.signal,
+          skipAutoSpawn: true,
         });
         if (draftResp.text.trim()) {
           localMixDraft = draftResp.text.trim().slice(0, 3500);
