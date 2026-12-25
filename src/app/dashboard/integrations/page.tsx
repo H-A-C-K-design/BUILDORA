@@ -16,6 +16,8 @@ interface ProviderRow {
 
 export default function IntegrationsPage() {
   const [providers, setProviders] = useState<ProviderRow[]>([]);
+  const [cloudHost, setCloudHost] = useState<string | null>(null);
+  const [encryptionConfigured, setEncryptionConfigured] = useState(true);
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<string | null>(null);
@@ -27,6 +29,8 @@ export default function IntegrationsPage() {
     if (res.ok) {
       const data = await res.json();
       setProviders(data.providers ?? []);
+      setCloudHost(data.cloudHost ?? null);
+      setEncryptionConfigured(data.encryptionConfigured !== false);
     }
   }, []);
 
@@ -83,7 +87,17 @@ export default function IntegrationsPage() {
         <h1 className="font-display text-4xl font-bold uppercase tracking-tight">
           INTEGRATIONS
         </h1>
+        <p className="text-xs text-[#141414]/70 mt-1">
+          Saving a verified key here overrides server environment variables for your account immediately.
+        </p>
       </div>
+
+      {!encryptionConfigured && (
+        <div className="p-3 border border-amber-700/40 bg-amber-50 text-xs text-amber-900">
+          <strong>ENCRYPTION_KEY missing on {cloudHost || "this server"}:</strong> Set a 32+ character{" "}
+          <code className="font-mono">ENCRYPTION_KEY</code> in Environment Variables to encrypt and save keys here.
+        </div>
+      )}
 
       {msg && (
         <div className="p-3 border border-emerald-700 bg-emerald-50 text-xs text-emerald-800">
@@ -115,10 +129,12 @@ export default function IntegrationsPage() {
                     isConnected ? "bg-emerald-700 text-white" : "bg-[#141414]/10 text-[#5C5953]"
                   }`}
                 >
-                  {p.envConfigured
-                    ? "ENV.LOCAL ACTIVE"
-                    : p.record?.status === "connected"
-                    ? "CONNECTED"
+                  {p.record?.status === "connected"
+                    ? "CONNECTED (OVERRIDE)"
+                    : p.envConfigured
+                    ? cloudHost
+                      ? `${cloudHost.toUpperCase()} ENV SET`
+                      : "ENV.LOCAL ACTIVE"
                     : "NOT CONFIGURED"}
                 </span>
               </div>

@@ -788,6 +788,7 @@ export async function runTextModel(opts: {
       requestedModel: opts.requestedModel ?? initialModel,
       allowFailover: opts.allowFailover ?? true,
       failures,
+      cloudHost: getCloudHostPlatform(),
     }),
     initialProvider
   );
@@ -1101,6 +1102,7 @@ export async function* streamTextModel(opts: {
       requestedModel: opts.requestedModel ?? initialModel,
       allowFailover: opts.allowFailover ?? true,
       failures,
+      cloudHost: getCloudHostPlatform(),
     }),
     initialProvider
   );

@@ -194,6 +194,7 @@ export function formatModelExhaustionMessage(opts: {
   requestedModel?: string | null;
   allowFailover: boolean;
   failures: string[];
+  cloudHost?: string | null;
 }): string {
   const targetModel = normalizeModelId(opts.requestedModel).model;
   const joined = opts.failures.join("; ");
@@ -205,6 +206,9 @@ export function formatModelExhaustionMessage(opts: {
   }
   if (/QLoRA|GPU.*busy|local server unreachable/i.test(joined) && opts.failures.length === 1) {
     return `${targetModel} could not start (${joined}). Switch to a cloud model or ensure local GPU inference is free.`;
+  }
+  if (opts.cloudHost) {
+    return `All configured AI models failed (${joined}). On ${opts.cloudHost}, update GEMINI_API_KEY in Environment Variables (local .env.local does not deploy) or save a working key in Dashboard -> Integrations.`;
   }
   return `All configured AI models failed (${joined}). Add a funded API key in Dashboard -> Integrations.`;
 }

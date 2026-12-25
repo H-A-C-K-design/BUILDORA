@@ -6,6 +6,7 @@ import { integrationDocId, nowIso } from "@/lib/db/firestore-store";
 import { encryptSecret, maskSecret } from "@/lib/crypto";
 import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
 import { getEnvHealth } from "@/lib/env";
+import { getCloudHostPlatform } from "@/lib/ai/local-runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -99,7 +100,16 @@ export async function GET() {
       },
     ];
 
-    return jsonOk({ providers, env });
+    const encryptionConfigured = Boolean(
+      process.env.ENCRYPTION_KEY?.trim() && process.env.ENCRYPTION_KEY.trim().length >= 32
+    );
+
+    return jsonOk({
+      providers,
+      env,
+      cloudHost: getCloudHostPlatform(),
+      encryptionConfigured,
+    });
   } catch (err) {
     return handleApiError(err);
   }
@@ -193,6 +203,14 @@ export async function POST(req: Request) {
       }
       const vUser = (await res.json()) as { user?: { username?: string } };
       if (vUser.user?.username) accountLabel = vUser.user.username;
+    }
+
+    const encKey = process.env.ENCRYPTION_KEY?.trim() || "";
+    if (encKey.length < 32) {
+      return jsonError(
+        "ENCRYPTION_KEY (at least 32 characters) is missing or too short in server Environment Variables, so encrypted keys cannot be saved yet.",
+        500
+      );
     }
 
     const encrypted = encryptSecret(body.apiKey);

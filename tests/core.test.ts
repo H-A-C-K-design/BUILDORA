@@ -116,6 +116,14 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
   });
   assert.equal(strictGpuErr.includes("Turn Auto-Fallback On"), true);
   assert.equal(strictGpuErr.includes("Dashboard -> Integrations"), false);
+
+  const renderExhaustErr = formatModelExhaustionMessage({
+    requestedModel: "gemini-3.5-flash-lite",
+    allowFailover: true,
+    failures: ["gemini-3.5-flash-lite: unauthorized key"],
+    cloudHost: "Render",
+  });
+  assert.equal(renderExhaustErr.includes("On Render, update GEMINI_API_KEY"), true);
 });
 
 test("Bundler reconciles named-only and default-only component exports across modules", async () => {
