@@ -8,6 +8,12 @@ import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/s
 import { bundleProjectPreview, validateLucideImports } from "../src/lib/preview/bundler.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
 import {
+  buildBaseMonacoExtraLibs,
+  collectExtraPackageDeclarations,
+  getMonacoLanguage,
+  toMonacoModelPath,
+} from "../src/lib/editor/monaco-libs.ts";
+import {
   HYBRID_MIX_MODEL_ID,
   isHybridMixModel,
   normalizeModelId,
@@ -536,4 +542,30 @@ test("GPU training lock blocks conflicting local llama-server launch and auto-cl
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+test("Monaco library definitions include React, ReactDOM, Lucide icons, and workspace packages", () => {
+  const libs = buildBaseMonacoExtraLibs();
+  const paths = libs.map((l) => l.filePath);
+  assert.equal(paths.some((p) => p.includes("@types/react/index.d.ts")), true);
+  assert.equal(paths.some((p) => p.includes("lucide-react/index.d.ts")), true);
+
+  const reactLib = libs.find((l) => l.filePath.includes("@types/react/index.d.ts"));
+  const lucideLib = libs.find((l) => l.filePath.includes("lucide-react/index.d.ts"));
+  assert.equal(Boolean(reactLib?.content.includes("export function useState")), true);
+  assert.equal(Boolean(lucideLib?.content.includes("export const ShoppingBag: LucideIcon")), true);
+  assert.equal(Boolean(lucideLib?.content.includes("export const BarChart3: LucideIcon")), true);
+
+  const detected = collectExtraPackageDeclarations([
+    {
+      path: "src/App.tsx",
+      content: `import confetti from "canvas-confetti"; import React from "react";`,
+    },
+  ]);
+  assert.equal(Boolean(detected?.content.includes(`declare module "canvas-confetti"`)), true);
+  assert.equal(detected?.content.includes(`declare module "react"`), false);
+
+  assert.equal(toMonacoModelPath("/src/App.tsx"), "file:///src/App.tsx");
+  assert.equal(getMonacoLanguage("src/App.tsx"), "typescript");
+  assert.equal(getMonacoLanguage("db/schema.sql"), "sql");
 });

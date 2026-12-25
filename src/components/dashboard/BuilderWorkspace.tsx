@@ -39,6 +39,13 @@ import {
   PanelTopOpen,
 } from "lucide-react";
 import { HYBRID_MIX_MODEL_ID } from "@/lib/ai/models";
+import {
+  configureMonacoDefaults,
+  getMonacoLanguage,
+  syncMonacoWorkspaceLibs,
+  toMonacoModelPath,
+} from "@/lib/editor/monaco-libs";
+import type { Monaco } from "@monaco-editor/react";
 import { FourPointStar } from "@/components/home/RevealPrimitives";
 
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
@@ -150,6 +157,7 @@ export default function BuilderWorkspace({
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const previewStageRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const monacoRef = useRef<Monaco | null>(null);
   const autostartConsumedRef = useRef(false);
 
   const loadLocalhostStatus = useCallback(async () => {
@@ -270,6 +278,11 @@ export default function BuilderWorkspace({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streamedText]);
+
+  useEffect(() => {
+    if (!monacoRef.current) return;
+    syncMonacoWorkspaceLibs(monacoRef.current, files, activeFilePath);
+  }, [files, activeFilePath]);
 
   const handleSaveFile = useCallback(
     async (pathToSave = activeFilePath, contentToSave = editorContent) => {
@@ -1536,9 +1549,20 @@ export default function BuilderWorkspace({
                   <div className="flex-1 min-h-0">
                     <MonacoEditor
                       height="100%"
-                      language={currentFile?.language || "typescript"}
+                      path={toMonacoModelPath(activeFilePath)}
+                      language={getMonacoLanguage(activeFilePath, currentFile?.language)}
                       value={editorContent}
                       theme="vs-dark"
+                      beforeMount={(monaco) => {
+                        monacoRef.current = monaco;
+                        configureMonacoDefaults(monaco);
+                        syncMonacoWorkspaceLibs(monaco, files, activeFilePath);
+                      }}
+                      onMount={(_editor, monaco) => {
+                        monacoRef.current = monaco;
+                        configureMonacoDefaults(monaco);
+                        syncMonacoWorkspaceLibs(monaco, files, activeFilePath);
+                      }}
                       onChange={(val) => {
                         const next = val ?? "";
                         setEditorContent(next);
