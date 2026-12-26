@@ -24,14 +24,14 @@ function getExpectedHost(req: NextRequest): string {
 function buildContentSecurityPolicy(nonce: string, includeUpgradeInsecure: boolean): string {
   const directives = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' https://apis.google.com https://www.gstatic.com https://cdn.jsdelivr.net https://www.googletagmanager.com`,
+    `script-src 'self' 'nonce-${nonce}' https://apis.google.com https://www.google.com https://www.gstatic.com https://cdn.jsdelivr.net https://www.googletagmanager.com`,
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
     "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com",
     "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://lh3.googleusercontent.com https://avatars.githubusercontent.com https:",
     "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.googleapis.com https://*.google.com https://*.google-analytics.com https://*.analytics.google.com https://api.github.com https://cdn.jsdelivr.net",
     "worker-src 'self' blob: https://cdn.jsdelivr.net",
     "media-src 'self' blob: data:",
-    "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://github.com http://localhost:* http://127.0.0.1:*",
+    "frame-src 'self' https://www.google.com https://recaptcha.google.com https://*.firebaseapp.com https://accounts.google.com https://github.com http://localhost:* http://127.0.0.1:*",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

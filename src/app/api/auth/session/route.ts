@@ -14,6 +14,7 @@ import {
 } from "@/lib/db/firestore-store";
 import { encryptSecret } from "@/lib/crypto";
 import { checkRateLimit, getClientIp, rateLimitHeaders } from "@/lib/security/rate-limit";
+import { verifyRecaptchaToken } from "@/lib/security/recaptcha";
 
 const sessionSchema = z
   .object({
@@ -21,6 +22,7 @@ const sessionSchema = z
     fullName: z.string().trim().max(80).optional(),
     company: z.string().trim().max(80).optional(),
     githubAccessToken: z.string().trim().min(8).max(512).optional(),
+    recaptchaToken: z.string().trim().max(4096).optional(),
   })
   .strict();
 
@@ -42,6 +44,15 @@ export async function POST(req: Request) {
 
   try {
     const body = sessionSchema.parse(await req.json());
+    const rc = await verifyRecaptchaToken(body.recaptchaToken, getClientIp(req));
+    if (!rc.ok) {
+      return jsonError(
+        rc.reason || "reCAPTCHA verification failed.",
+        400,
+        undefined,
+        rlHeaders
+      );
+    }
     let verified: Awaited<ReturnType<typeof createSessionCookieFromIdToken>>;
     try {
       verified = await createSessionCookieFromIdToken(body.idToken);

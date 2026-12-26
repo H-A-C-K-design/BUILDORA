@@ -13,6 +13,8 @@ import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/cli
 interface OAuthButtonsProps {
   mode: "signin" | "signup";
   loading: boolean;
+  recaptchaToken?: string | null;
+  requireRecaptcha?: boolean;
   onStart: () => void;
   onSuccess: () => void;
   onError: (msg: string) => void;
@@ -39,6 +41,8 @@ function formatFirebaseAuthError(err: unknown, providerLabel: string): string {
 export default function OAuthButtons({
   mode,
   loading,
+  recaptchaToken,
+  requireRecaptcha = false,
   onStart,
   onSuccess,
   onError,
@@ -47,6 +51,10 @@ export default function OAuthButtons({
   const verb = mode === "signup" ? "Sign up" : "Continue";
 
   const handleProviderAuth = async (providerType: "google" | "github") => {
+    if (requireRecaptcha && !recaptchaToken) {
+      onError("Please complete the reCAPTCHA verification checkbox before signing in.");
+      return;
+    }
     onStart();
     const label = providerType === "google" ? "Google" : "GitHub";
     try {
@@ -85,6 +93,7 @@ export default function OAuthButtons({
           idToken,
           fullName: cred.user.displayName || undefined,
           githubAccessToken,
+          ...(recaptchaToken ? { recaptchaToken } : {}),
         }),
       });
       const data = await res.json();
