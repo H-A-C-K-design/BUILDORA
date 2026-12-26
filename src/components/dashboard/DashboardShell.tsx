@@ -11,7 +11,6 @@ import {
   Library,
   PlusSquare,
   Sparkles,
-  Code2,
   Database,
   Bot,
   ShieldCheck,
@@ -198,14 +197,6 @@ export default function DashboardShell({
     { label: "AI Studio", href: builderHref, icon: Sparkles },
     { label: "Projects", href: "/dashboard/projects", icon: FolderKanban },
     { label: "Create Project", href: "/dashboard/projects/new", icon: PlusSquare },
-    { label: "Code Editor", href: "/dashboard/editor", icon: Code2 },
-    {
-      label: "Localhost",
-      href: "/dashboard/localhost",
-      icon: Globe,
-      badge: runningLocalhostCount > 0 ? runningLocalhostCount : undefined,
-      badgeGreen: runningLocalhostCount > 0,
-    },
     {
       label: "Security",
       href: "/dashboard/security",
@@ -305,13 +296,7 @@ export default function DashboardShell({
                     {!collapsed && <span className="truncate">{item.label}</span>}
                   </span>
                   {!collapsed && item.badge !== undefined && (
-                    <span
-                      className={`px-1.5 py-0.5 min-w-[20px] text-center rounded-full text-[10px] font-semibold ${
-                        item.badgeGreen
-                          ? "bg-emerald-600 text-white"
-                          : "bg-[#111827] text-white"
-                      }`}
-                    >
+                    <span className="px-1.5 py-0.5 min-w-[20px] text-center rounded-full text-[10px] font-semibold bg-[#111827] text-white">
                       {item.badge}
                     </span>
                   )}
