@@ -32,8 +32,7 @@ import {
   Terminal,
   PanelLeftClose,
   PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
+  Library,
   Maximize2,
   Minimize2,
   PanelTopOpen,
@@ -145,7 +144,6 @@ export default function BuilderWorkspace({
   const [localhostBusy, setLocalhostBusy] = useState(false);
 
   const [showChatPanel, setShowChatPanel] = useState(true);
-  const [showFilesPanel, setShowFilesPanel] = useState(true);
   const [showFileTree, setShowFileTree] = useState(true);
   const [fullWebsiteView, setFullWebsiteView] = useState(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
@@ -601,7 +599,7 @@ export default function BuilderWorkspace({
       cancelAnimationFrame(timer);
       observer.disconnect();
     };
-  }, [showChatPanel, showFilesPanel, fullWebsiteView, editorOnly, hasPreviewEntry]);
+  }, [showChatPanel, fullWebsiteView, editorOnly, hasPreviewEntry]);
 
   useEffect(() => {
     window.dispatchEvent(
@@ -640,15 +638,8 @@ export default function BuilderWorkspace({
     viewport === "desktop" && previewScale === 1 ? "100%" : `${targetViewportPx}px`;
   const innerViewportHeight = `${Math.round(availableStageH / previewScale)}px`;
 
-  const previewColClass =
-    !showChatPanel && !showFilesPanel
-      ? "xl:col-span-12"
-      : !showFilesPanel
-      ? "xl:col-span-9"
-      : !showChatPanel
-      ? "xl:col-span-8"
-      : "xl:col-span-5";
-  const filesColClass = editorOnly ? "xl:col-span-12" : "xl:col-span-4";
+  const previewColClass = !showChatPanel ? "xl:col-span-12" : "xl:col-span-9";
+  const filesColClass = "xl:col-span-12";
   const panelHeightClass = "h-[calc(100vh-5.25rem)]";
 
   const visibleCompileErrors = hasPreviewEntry
@@ -711,19 +702,14 @@ export default function BuilderWorkspace({
                 )}
                 <span>{showChatPanel ? "Hide Chat" : "Show Chat"}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setShowFilesPanel((v) => !v)}
-                className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1 cursor-pointer"
-                title={showFilesPanel ? "Hide files & code bar" : "Show files & code bar"}
+              <Link
+                href={`/dashboard/library?project=${projectId}`}
+                className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1"
+                title="Open project files in Library"
               >
-                {showFilesPanel ? (
-                  <PanelRightClose className="w-3 h-3" />
-                ) : (
-                  <PanelRightOpen className="w-3 h-3" />
-                )}
-                <span>{showFilesPanel ? "Hide Files" : "Show Files"}</span>
-              </button>
+                <Library className="w-3 h-3" />
+                <span>Library ({files.length})</span>
+              </Link>
               <button
                 type="button"
                 onClick={() => setFullWebsiteView(true)}
@@ -765,7 +751,7 @@ export default function BuilderWorkspace({
       </div>
       )}
 
-      {/* 3-PANEL LUMINOUS STUDIO WORKSPACE */}
+      {/* 2-PANEL LUMINOUS STUDIO WORKSPACE (FILES LIVE IN LIBRARY) */}
       <div className={fullWebsiteView ? "" : "grid grid-cols-1 xl:grid-cols-12 gap-3"}>
         {/* LEFT PANEL — AI ARCHITECT CHAT */}
         {!editorOnly && !fullWebsiteView && showChatPanel && (
@@ -1077,18 +1063,13 @@ export default function BuilderWorkspace({
 
               <div className="flex items-center gap-1 shrink-0">
                 {!fullWebsiteView && (
-                  <button
-                    type="button"
-                    onClick={() => setShowFilesPanel((v) => !v)}
-                    className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
-                    title={showFilesPanel ? "Hide Files panel" : "Show Files panel"}
+                  <Link
+                    href={`/dashboard/library?project=${projectId}`}
+                    className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827]"
+                    title="Open project files in Library"
                   >
-                    {showFilesPanel ? (
-                      <PanelRightClose className="w-3.5 h-3.5" />
-                    ) : (
-                      <PanelRightOpen className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                    <Library className="w-3.5 h-3.5" />
+                  </Link>
                 )}
                 <button
                   type="button"
@@ -1276,8 +1257,8 @@ export default function BuilderWorkspace({
           </section>
         )}
 
-        {/* RIGHT PANEL — CODE FILES & LOCALHOST DISK FILES */}
-        {(editorOnly || (!fullWebsiteView && showFilesPanel)) && (
+        {/* RIGHT PANEL — CODE FILES & LOCALHOST DISK FILES (EDITOR-ONLY ROUTE) */}
+        {editorOnly && (
         <section
           className={`${filesColClass} rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col ${panelHeightClass} overflow-hidden transition-all duration-200`}
         >
@@ -1345,16 +1326,6 @@ export default function BuilderWorkspace({
                     <span>{savingFile ? "Saving" : "Save"}</span>
                   </button>
                 </>
-              )}
-              {!editorOnly && (
-                <button
-                  type="button"
-                  onClick={() => setShowFilesPanel(false)}
-                  className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer"
-                  title="Hide Files panel"
-                >
-                  <PanelRightClose className="w-3.5 h-3.5" />
-                </button>
               )}
             </div>
           </div>
