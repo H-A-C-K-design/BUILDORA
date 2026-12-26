@@ -115,13 +115,87 @@
   animation: floatGentle 6s ease-in-out infinite;
 }
 
+/* Post-login welcome intro subtitle synced with /videos/welcome-intro.mp4 */
+@keyframes welcomeSubtitleEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+    filter: blur(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes welcomeSubtitleSheen {
+  0% {
+    background-position: 0% 20%;
+    filter: drop-shadow(0 0 18px rgba(0, 229, 255, 0.55));
+  }
+  45% {
+    background-position: 100% 50%;
+    filter: drop-shadow(0 0 22px rgba(250, 204, 21, 0.5));
+  }
+  80% {
+    background-position: 40% 90%;
+    filter: drop-shadow(0 0 22px rgba(236, 72, 153, 0.55));
+  }
+  100% {
+    background-position: 0% 20%;
+    filter: drop-shadow(0 0 18px rgba(0, 229, 255, 0.55));
+  }
+}
+
+@keyframes welcomeProgressFill {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+.welcome-intro-subtitle-wrap {
+  animation: welcomeSubtitleEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both;
+}
+
+.welcome-intro-subtitle {
+  font-size: clamp(1.15rem, 4.4vw, 3.25rem);
+  letter-spacing: 0.24em;
+  padding-left: 0.24em;
+  background-image: linear-gradient(
+    180deg,
+    #ff3131 0%,
+    #facc15 24%,
+    #ec4899 52%,
+    #3b82f6 76%,
+    #00e5ff 100%
+  );
+  background-size: 220% 220%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: welcomeSubtitleSheen 5.8s ease-in-out infinite;
+}
+
+.welcome-intro-progress {
+  background-image: linear-gradient(90deg, #00e5ff 0%, #ec4899 50%, #facc15 100%);
+  animation: welcomeProgressFill 5.97s linear forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-orbital-trace,
   .animate-star-bloom,
-  .animate-float-gentle {
+  .animate-float-gentle,
+  .welcome-intro-subtitle-wrap,
+  .welcome-intro-subtitle,
+  .welcome-intro-progress {
     animation: none !important;
     stroke-dashoffset: 0 !important;
     opacity: 1 !important;
     transform: none !important;
+    filter: none !important;
   }
 }

@@ -41,6 +41,7 @@ import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/cli
 import type { SessionUser } from "@/lib/auth/session";
 import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
 import { FourPointStar } from "@/components/home/RevealPrimitives";
+import WelcomeIntroOverlay from "@/components/dashboard/WelcomeIntroOverlay";
 
 interface DashboardShellProps {
   user: SessionUser;
@@ -234,6 +235,7 @@ export default function DashboardShell({
 
   return (
     <div className="min-h-screen bg-[#F3F4F6] text-[#111827] flex">
+      <WelcomeIntroOverlay />
       {/* LEFT COLLAPSIBLE LUMINOUS SIDEBAR (MATCHING REFERENCE STUDIO LAYOUT) */}
       {!studioFullscreen && (
       <aside

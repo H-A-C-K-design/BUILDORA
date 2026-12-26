@@ -8,6 +8,7 @@ import { ArrowRight, AlertCircle, Building2, Lock, Mail, User } from "lucide-rea
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 import { FourPointStar, Reveal } from "@/components/home/RevealPrimitives";
 import OAuthButtons from "@/components/auth/OAuthButtons";
+import { markWelcomeIntroPending } from "@/components/dashboard/WelcomeIntroOverlay";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -47,6 +48,7 @@ export default function RegisterPage() {
       if (!res.ok) {
         throw new Error(data?.error || "Failed to initialize Firestore account");
       }
+      markWelcomeIntroPending();
       router.push("/dashboard");
       router.refresh();
     } catch (err) {
@@ -196,6 +198,7 @@ export default function RegisterPage() {
               setLoading(true);
             }}
             onSuccess={() => {
+              markWelcomeIntroPending();
               router.push("/dashboard");
               router.refresh();
             }}

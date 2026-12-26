@@ -233,11 +233,11 @@ export default function DashboardOverviewPage() {
             </div>
 
             <div>
-              <h1 className="text-3xl md:text-4xl font-semibold tracking-tight text-[#111827]">
-                Welcome, {firstName}!
+              <h1 className="font-display text-3xl sm:text-4xl md:text-5xl font-bold tracking-[0.04em] uppercase text-[#111827]">
+                WELCOME IN BUILDORA
               </h1>
               <p className="text-sm text-[#6B7280] mt-2">
-                How can I help you build and run your application today?
+                Welcome back, {firstName}. How can I help you build and run your application today?
               </p>
             </div>
 

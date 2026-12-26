@@ -8,6 +8,7 @@ import { ArrowRight, AlertCircle, Lock, Mail } from "lucide-react";
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 import { FourPointStar, Reveal } from "@/components/home/RevealPrimitives";
 import OAuthButtons from "@/components/auth/OAuthButtons";
+import { markWelcomeIntroPending } from "@/components/dashboard/WelcomeIntroOverlay";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -50,6 +51,7 @@ export default function LoginPage() {
       if (!res.ok) {
         throw new Error(data?.error || "Failed to establish studio session");
       }
+      markWelcomeIntroPending();
       router.push("/dashboard");
       router.refresh();
     } catch (err) {
@@ -185,6 +187,7 @@ export default function LoginPage() {
               setLoading(true);
             }}
             onSuccess={() => {
+              markWelcomeIntroPending();
               router.push("/dashboard");
               router.refresh();
             }}
