@@ -373,16 +373,16 @@ export default function HomeClient({
         </div>
 
         {/* Giant BUILDORA Wordmark + Crimson 4-Point Star */}
-        <div className="mt-1 md:-mt-5 flex items-end justify-between gap-4">
+        <div className="mt-1 md:-mt-5 flex items-end justify-between gap-2 sm:gap-4 min-w-0">
           <h1
-            className="font-wordmark uppercase tracking-[0.02em] leading-[0.88] text-[clamp(2.35rem,10.3vw,8.8rem)] text-[#141414] select-none w-full"
-            style={{ WebkitTextStroke: "1.5px #141414" }}
+            className="font-wordmark uppercase tracking-[0.02em] leading-[0.88] text-[clamp(1.7rem,9.5vw,8.8rem)] text-[#141414] select-none min-w-0 flex-1"
+            style={{ WebkitTextStroke: "1px #141414" }}
           >
             <SplitWordmark text="BUILDORA" />
           </h1>
-          <div className="pb-1 md:pb-3 pr-2 md:pr-8 shrink-0">
+          <div className="pb-1 md:pb-3 pr-1 sm:pr-2 md:pr-8 shrink-0">
             <FourPointStar
-              className="w-8 h-8 md:w-12 md:h-12"
+              className="w-6 h-6 sm:w-8 sm:h-8 md:w-12 md:h-12"
               color="#6F0D10"
               animated
             />

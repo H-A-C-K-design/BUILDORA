@@ -109,7 +109,7 @@ export default function WelcomeIntroOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="Welcome in Buildora intro"
-      className={`fixed inset-0 z-[120] bg-black flex flex-col items-center justify-center overflow-hidden transition-all duration-700 ease-out ${
+      className={`fixed inset-0 z-[120] h-[100dvh] bg-black flex flex-col items-center justify-center overflow-hidden transition-all duration-700 ease-out ${
         phase === "leaving" ? "opacity-0 scale-[1.015] pointer-events-none" : "opacity-100 scale-100"
       }`}
     >
@@ -155,7 +155,7 @@ export default function WelcomeIntroOverlay({
       <button
         type="button"
         onClick={finishIntro}
-        className="absolute bottom-6 right-6 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 backdrop-blur-md px-4 py-2 text-[11px] font-mono-label tracking-[0.16em] uppercase text-white transition-colors cursor-pointer"
+        className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-20 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 backdrop-blur-md px-4 py-2 text-[11px] font-mono-label tracking-[0.16em] uppercase text-white transition-colors cursor-pointer"
       >
         <span>Skip Intro</span>
         <ArrowRight className="w-3.5 h-3.5" />

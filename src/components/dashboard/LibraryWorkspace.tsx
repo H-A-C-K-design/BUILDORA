@@ -569,7 +569,7 @@ export default function LibraryWorkspace({
           </Link>
         </div>
       ) : (
-        <section className="rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col h-[calc(100vh-225px)] min-h-[540px] overflow-hidden">
+        <section className="rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col min-h-[680px] md:h-[calc(100dvh-225px)] md:min-h-[540px] overflow-hidden">
           {/* Toolbar */}
           <div className="px-4 py-2.5 border-b border-[#F3F4F6] bg-[#FAFAFB] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -790,7 +790,7 @@ export default function LibraryWorkspace({
               <div className="grid grid-cols-12 flex-1 min-h-0">
                 {/* File Tree Pane */}
                 {showFileTree && (
-                  <div className="col-span-12 md:col-span-4 lg:col-span-3 border-r border-[#F3F4F6] flex flex-col min-h-0 bg-[#FAFAFB]">
+                  <div className="col-span-12 md:col-span-4 lg:col-span-3 border-b md:border-b-0 md:border-r border-[#F3F4F6] flex flex-col max-h-[260px] md:max-h-none min-h-0 bg-[#FAFAFB]">
                     <div className="p-2.5 border-b border-[#F3F4F6] space-y-2">
                       <div className="relative">
                         <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[#9CA3AF]" />
@@ -928,7 +928,7 @@ export default function LibraryWorkspace({
                     </span>
                   </div>
 
-                  <div className="flex-1 min-h-0">
+                  <div className="flex-1 min-h-[380px] md:min-h-0">
                     {activeFile ? (
                       <MonacoEditor
                         height="100%"

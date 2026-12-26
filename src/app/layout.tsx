@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import {
   Michroma,
@@ -41,6 +41,14 @@ export const metadata: Metadata = {
   title: "BUILDORA AI — Autonomous Full-Stack Application Studio",
   description:
     "Crafting intelligent full-stack web applications beyond ordinary. AI website builder, live sandboxed preview, Monaco code workspace, PostgreSQL management, and automated security auditing.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+  themeColor: "#EFECE6",
 };
 
 export default async function RootLayout({

@@ -144,6 +144,7 @@ export default function BuilderWorkspace({
   const [localhostBusy, setLocalhostBusy] = useState(false);
 
   const [showChatPanel, setShowChatPanel] = useState(true);
+  const [mobilePane, setMobilePane] = useState<"chat" | "preview">("chat");
   const [showFileTree, setShowFileTree] = useState(true);
   const [fullWebsiteView, setFullWebsiteView] = useState(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
@@ -640,7 +641,7 @@ export default function BuilderWorkspace({
 
   const previewColClass = !showChatPanel ? "xl:col-span-12" : "xl:col-span-9";
   const filesColClass = "xl:col-span-12";
-  const panelHeightClass = "h-[calc(100vh-5.25rem)]";
+  const panelHeightClass = "h-[calc(100dvh-11.5rem)] min-h-[420px] xl:h-[calc(100dvh-5.25rem)]";
 
   const visibleCompileErrors = hasPreviewEntry
     ? compileErrors
@@ -751,11 +752,43 @@ export default function BuilderWorkspace({
       </div>
       )}
 
+      {/* Mobile Chat / Preview Switcher (< xl) */}
+      {!editorOnly && !fullWebsiteView && (
+        <div className="xl:hidden flex items-center gap-1 bg-white border border-[#E5E7EB] rounded-full p-1">
+          <button
+            type="button"
+            onClick={() => setMobilePane("chat")}
+            className={`flex-1 py-1.5 px-3 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+              mobilePane === "chat"
+                ? "bg-[#111827] text-white"
+                : "text-[#6B7280] hover:text-[#111827]"
+            }`}
+          >
+            AI Chat
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane("preview")}
+            className={`flex-1 py-1.5 px-3 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+              mobilePane === "preview"
+                ? "bg-[#111827] text-white"
+                : "text-[#6B7280] hover:text-[#111827]"
+            }`}
+          >
+            Live Preview
+          </button>
+        </div>
+      )}
+
       {/* 2-PANEL LUMINOUS STUDIO WORKSPACE (FILES LIVE IN LIBRARY) */}
       <div className={fullWebsiteView ? "" : "grid grid-cols-1 xl:grid-cols-12 gap-3"}>
         {/* LEFT PANEL — AI ARCHITECT CHAT */}
         {!editorOnly && !fullWebsiteView && showChatPanel && (
-          <section className={`xl:col-span-3 rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col ${panelHeightClass} overflow-hidden`}>
+          <section
+            className={`${
+              mobilePane === "chat" ? "flex" : "hidden xl:flex"
+            } xl:col-span-3 rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex-col ${panelHeightClass} overflow-hidden`}
+          >
             <div className="px-4 py-3 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Bot className="w-4 h-4 text-[#111827]" />
@@ -1013,8 +1046,10 @@ export default function BuilderWorkspace({
           <section
             className={
               fullWebsiteView
-                ? "fixed inset-0 z-50 w-screen h-screen bg-white flex flex-col overflow-hidden"
-                : `${previewColClass} rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex flex-col ${panelHeightClass} overflow-hidden transition-all duration-200`
+                ? "fixed inset-0 z-50 w-screen h-[100dvh] bg-white flex flex-col overflow-hidden"
+                : `${
+                    mobilePane === "preview" ? "flex" : "hidden xl:flex"
+                  } ${previewColClass} rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex-col ${panelHeightClass} overflow-hidden transition-all duration-200`
             }
           >
             <div className="px-3 py-2 border-b border-[#F3F4F6] flex items-center justify-between gap-2 bg-[#FAFAFB]">

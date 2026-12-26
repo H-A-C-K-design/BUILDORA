@@ -227,7 +227,7 @@ export default function DashboardOverviewPage() {
 
         {/* Hero Welcome Studio Box */}
         <Reveal variant="blur-focus" delayMs={40} durationMs={650} immediate={revealReady}>
-          <section className="rounded-3xl bg-white border border-[#E5E7EB] p-6 md:p-10 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between min-h-[540px] relative overflow-hidden">
+          <section className="rounded-3xl bg-white border border-[#E5E7EB] p-5 sm:p-6 md:p-10 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between md:min-h-[540px] relative overflow-hidden">
             {/* Subtle Warm Radial Halo Behind Center Star (Reference Inspiration) */}
             <div
               className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 w-56 h-36 rounded-full opacity-45 blur-2xl"
@@ -246,7 +246,7 @@ export default function DashboardOverviewPage() {
 
               <div>
                 <Reveal variant="curtain-up" delayMs={160} durationMs={650} immediate={revealReady}>
-                  <h1 className="font-display text-3xl sm:text-4xl md:text-5xl font-bold tracking-[0.04em] uppercase text-[#111827]">
+                  <h1 className="font-display text-2xl sm:text-4xl md:text-5xl font-bold tracking-[0.04em] uppercase text-[#111827]">
                     WELCOME IN BUILDORA
                   </h1>
                 </Reveal>
@@ -454,7 +454,7 @@ export default function DashboardOverviewPage() {
         immediate={revealReady}
         className="xl:col-span-4"
       >
-      <aside className="rounded-3xl bg-white border border-[#E5E7EB] p-5 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between min-h-[660px] space-y-4">
+      <aside className="rounded-3xl bg-white border border-[#E5E7EB] p-4 sm:p-5 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between md:min-h-[660px] space-y-4">
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-[#111827]">Workspace history</h2>

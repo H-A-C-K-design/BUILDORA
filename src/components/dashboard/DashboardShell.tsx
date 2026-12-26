@@ -29,6 +29,7 @@ import {
   ChevronUp,
   Coins,
   ExternalLink,
+  Menu,
   X,
   AlertTriangle,
   Globe,
@@ -65,6 +66,7 @@ export default function DashboardShell({
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [libraryExpanded, setLibraryExpanded] = useState(true);
   const [toolsExpanded, setToolsExpanded] = useState(true);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
@@ -152,6 +154,15 @@ export default function DashboardShell({
   }, [pathname]);
 
   useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
     const onFullscreen = (e: Event) => {
       const active = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
       setStudioFullscreen(active);
@@ -236,26 +247,37 @@ export default function DashboardShell({
     .slice(0, 2);
 
   return (
-    <div className="min-h-screen bg-[#F3F4F6] text-[#111827] flex">
+    <div className="min-h-[100dvh] bg-[#F3F4F6] text-[#111827] flex overflow-x-clip">
       <WelcomeIntroOverlay
         onIntroStateChange={handleIntroStateChange}
         onRevealStart={handleRevealStart}
       />
-      {/* LEFT COLLAPSIBLE LUMINOUS SIDEBAR (MATCHING REFERENCE STUDIO LAYOUT) */}
+      {/* Mobile Sidebar Backdrop (< lg) */}
+      {!studioFullscreen && mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* LEFT COLLAPSIBLE SIDEBAR (Slide-over drawer on Android/iOS, sticky on lg+) */}
       {!studioFullscreen && (
       <aside
         className={`${
-          collapsed ? "w-[74px]" : "w-[248px]"
-        } shrink-0 bg-[#F7F8FA] border-r border-[#E5E7EB] flex flex-col justify-between transition-all duration-300 sticky top-0 h-screen z-30 ${
-          introActive ? "opacity-0" : "dashboard-reveal-sidebar"
-        }`}
+          collapsed ? "lg:w-[74px]" : "lg:w-[248px]"
+        } w-[264px] max-w-[84vw] shrink-0 bg-[#F7F8FA] border-r border-[#E5E7EB] flex flex-col justify-between transition-all duration-300 fixed inset-y-0 left-0 z-50 h-[100dvh] lg:sticky lg:top-0 lg:z-30 ${
+          mobileMenuOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full lg:translate-x-0"
+        } ${introActive ? "lg:opacity-0" : "lg:dashboard-reveal-sidebar"}`}
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         <div className="flex flex-col min-h-0 flex-1">
           {/* Brand + Collapse Toggle */}
           <div className="h-16 px-4 flex items-center justify-between">
-            {!collapsed && (
+            {(!collapsed || mobileMenuOpen) && (
               <Link
                 href="/"
+                onClick={() => setMobileMenuOpen(false)}
                 className="font-wordmark text-sm tracking-[0.06em] flex items-center gap-2 text-[#111827] hover:opacity-80"
                 title="Back to Homepage"
               >
@@ -266,8 +288,17 @@ export default function DashboardShell({
               </Link>
             )}
             <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden p-1.5 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer ml-auto"
+              aria-label="Close navigation menu"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={() => setCollapsed((v) => !v)}
-              className="p-1.5 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer ml-auto shadow-2xs"
+              className="hidden lg:inline-flex p-1.5 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer ml-auto shadow-2xs"
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
               {collapsed ? (
@@ -282,6 +313,11 @@ export default function DashboardShell({
           <nav
             className="flex-1 overflow-y-auto px-3 py-2 space-y-1"
             aria-label="Dashboard navigation"
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest("a")) {
+                setMobileMenuOpen(false);
+              }
+            }}
           >
             {primaryNav.map((item) => {
               const Icon = item.icon;
@@ -502,11 +538,20 @@ export default function DashboardShell({
         {/* TOP NAVIGATION BAR */}
         {!hideTopBar && (
         <header
-          className={`h-16 bg-white/90 backdrop-blur-md border-b border-[#E5E7EB] px-4 md:px-7 flex items-center justify-between gap-4 sticky top-0 z-20 ${
+          className={`h-14 sm:h-16 bg-white/95 backdrop-blur-md border-b border-[#E5E7EB] px-3 sm:px-4 md:px-7 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20 ${
             introActive ? "opacity-0" : "dashboard-reveal-topbar"
           }`}
+          style={{ paddingTop: "env(safe-area-inset-top)" }}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 rounded-xl border border-[#E5E7EB] bg-white text-[#111827] shrink-0 cursor-pointer"
+              aria-label="Open navigation menu"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
             <Link
               href="/"
               className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-1.5 text-[11px] font-medium text-[#4B5563] hover:text-[#111827] hover:bg-white transition-colors"
@@ -516,7 +561,7 @@ export default function DashboardShell({
             </Link>
 
             {/* Current Project Selector */}
-            <div className="flex items-center gap-2 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-1.5">
+            <div className="flex items-center gap-1.5 sm:gap-2 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 sm:px-3 py-1.5 min-w-0">
               <span className="text-[11px] font-medium text-[#6B7280] hidden sm:inline">
                 Project
               </span>
@@ -524,7 +569,7 @@ export default function DashboardShell({
                 value={activeProjectId}
                 onChange={(e) => handleProjectSwitch(e.target.value)}
                 aria-label="Current project selector"
-                className="bg-transparent text-xs font-semibold text-[#111827] focus:outline-none max-w-[180px] truncate cursor-pointer"
+                className="bg-transparent text-xs font-semibold text-[#111827] focus:outline-none max-w-[130px] sm:max-w-[180px] truncate cursor-pointer"
               >
                 {projects.length === 0 ? (
                   <option value="">No projects yet</option>
