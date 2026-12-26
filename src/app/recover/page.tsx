@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { ArrowRight, CheckCircle2, AlertCircle } from "lucide-react";
+import BuildoraLogo from "@/components/BuildoraLogo";
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 
 export default function RecoverPage() {
@@ -42,8 +43,9 @@ export default function RecoverPage() {
     <div className="min-h-screen bg-[#EFECE6] text-[#141414] flex items-center justify-center p-6">
       <div className="w-full max-w-md border border-[#141414]/15 bg-[#F6F4EF] p-8 space-y-6">
         <div className="flex items-center justify-between border-b border-[#141414]/10 pb-4">
-          <Link href="/" className="font-wordmark text-sm tracking-[0.06em]">
-            BUILDORA
+          <Link href="/" className="font-wordmark text-sm tracking-[0.06em] inline-flex items-center gap-2">
+            <BuildoraLogo size={28} priority />
+            <span>BUILDORA</span>
           </Link>
           <span className="font-mono-label text-[10px] tracking-[0.16em] uppercase text-[#6F0D10]">
             FIREBASE RECOVERY

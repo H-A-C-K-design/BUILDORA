@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { checkFirebaseHealth, getAdminDb } from "@/lib/firebase/admin";
 import { listUserProjects } from "@/lib/db/firestore-store";
 import { getEnvHealth } from "@/lib/env";
+import BuildoraLogo from "@/components/BuildoraLogo";
 import DashboardShell from "@/components/dashboard/DashboardShell";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,10 @@ export default async function DashboardLayout({
       <div className="min-h-screen bg-[#EFECE6] text-[#141414] flex items-center justify-center p-6">
         <div className="max-w-2xl w-full border border-[#141414]/20 bg-[#F6F4EF] p-8 md:p-10 space-y-6">
           <div className="flex items-center justify-between border-b border-[#141414]/15 pb-4">
-            <span className="font-wordmark text-base tracking-[0.06em]">BUILDORA</span>
+            <span className="font-wordmark text-base tracking-[0.06em] inline-flex items-center gap-2.5">
+              <BuildoraLogo size={28} priority />
+              <span>BUILDORA</span>
+            </span>
             <span className="font-mono-label text-[10px] tracking-[0.16em] uppercase px-2.5 py-1 bg-[#6F0D10] text-white">
               FIREBASE SETUP REQUIRED
             </span>

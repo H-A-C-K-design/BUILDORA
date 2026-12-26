@@ -22,10 +22,10 @@ import {
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 import {
   CountUpMetric,
-  FourPointStar,
   Reveal,
   type RevealVariant,
 } from "@/components/home/RevealPrimitives";
+import BuildoraLogo from "@/components/BuildoraLogo";
 import { useDashboardReveal } from "@/components/dashboard/DashboardRevealContext";
 
 interface OverviewData {
@@ -228,19 +228,19 @@ export default function DashboardOverviewPage() {
         {/* Hero Welcome Studio Box */}
         <Reveal variant="blur-focus" delayMs={40} durationMs={650} immediate={revealReady}>
           <section className="rounded-3xl bg-white border border-[#E5E7EB] p-5 sm:p-6 md:p-10 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between md:min-h-[540px] relative overflow-hidden">
-            {/* Subtle Warm Radial Halo Behind Center Star (Reference Inspiration) */}
+            {/* Subtle Petrol-Teal & Crimson Halo Behind Brand Logo */}
             <div
-              className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 w-56 h-36 rounded-full opacity-45 blur-2xl"
+              className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 w-56 h-36 rounded-full opacity-35 blur-2xl"
               style={{
                 background:
-                  "radial-gradient(circle, rgba(251,146,60,0.42) 0%, rgba(167,139,250,0.35) 55%, rgba(255,255,255,0) 100%)",
+                  "radial-gradient(circle, rgba(13,52,62,0.45) 0%, rgba(111,13,16,0.32) 55%, rgba(255,255,255,0) 100%)",
               }}
             />
 
             <div className="relative z-10 text-center max-w-2xl mx-auto pt-4 space-y-6">
               <Reveal variant="scale-in" delayMs={100} durationMs={520} immediate={revealReady}>
-                <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-100/80 via-rose-100/70 to-indigo-100/80 border border-white shadow-sm mx-auto">
-                  <FourPointStar className="w-7 h-7" color="#9A3412" animated />
+                <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-[#EFECE6]/90 border border-[#0D343E]/15 shadow-sm mx-auto">
+                  <BuildoraLogo size={46} priority />
                 </div>
               </Reveal>
 

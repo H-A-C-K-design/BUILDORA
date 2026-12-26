@@ -7,6 +7,7 @@ import { signInWithEmailAndPassword } from "firebase/auth";
 import { ArrowLeft, ArrowRight, AlertCircle, Lock, Mail } from "lucide-react";
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 import { FourPointStar, Reveal } from "@/components/home/RevealPrimitives";
+import BuildoraLogo from "@/components/BuildoraLogo";
 import OAuthButtons from "@/components/auth/OAuthButtons";
 import { markWelcomeIntroPending } from "@/components/dashboard/WelcomeIntroOverlay";
 
@@ -65,8 +66,9 @@ export default function LoginPage() {
     <div className="min-h-screen bg-[#EFECE6] text-[#141414] grid grid-cols-1 lg:grid-cols-12">
       <div className="lg:col-span-5 bg-[#0D343E] text-[#EFECE6] p-8 md:p-12 flex flex-col justify-between relative overflow-hidden">
         <div className="relative z-10 flex items-center justify-between">
-          <Link href="/" className="font-wordmark text-base tracking-[0.08em]">
-            BUILDORA
+          <Link href="/" className="font-wordmark text-base tracking-[0.08em] inline-flex items-center gap-2.5">
+            <BuildoraLogo size={32} priority />
+            <span>BUILDORA</span>
           </Link>
           <FourPointStar className="w-6 h-6" color="#EFECE6" />
         </div>

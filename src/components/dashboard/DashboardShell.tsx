@@ -40,7 +40,7 @@ import {
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
-import { FourPointStar } from "@/components/home/RevealPrimitives";
+import BuildoraLogo from "@/components/BuildoraLogo";
 import WelcomeIntroOverlay from "@/components/dashboard/WelcomeIntroOverlay";
 import { DashboardRevealProvider } from "@/components/dashboard/DashboardRevealContext";
 
@@ -281,9 +281,7 @@ export default function DashboardShell({
                 className="font-wordmark text-sm tracking-[0.06em] flex items-center gap-2 text-[#111827] hover:opacity-80"
                 title="Back to Homepage"
               >
-                <span className="w-7 h-7 rounded-lg bg-[#111827] text-white flex items-center justify-center">
-                  <FourPointStar className="w-4 h-4" color="#FFFFFF" />
-                </span>
+                <BuildoraLogo size={30} priority />
                 <span>BUILDORA</span>
               </Link>
             )}

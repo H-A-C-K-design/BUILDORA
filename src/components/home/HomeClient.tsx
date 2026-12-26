@@ -25,6 +25,7 @@ import {
   FourPointStar,
 } from "./RevealPrimitives";
 import CodingSections from "./CodingSections";
+import BuildoraLogo from "@/components/BuildoraLogo";
 
 interface HomeClientProps {
   initialTelemetry: HomepageTelemetry;
@@ -130,7 +131,10 @@ export default function HomeClient({
               style={{ backgroundImage: "url('/images/mobile-menu-bg.jpg')" }}
             />
             <div className="relative z-10 flex items-center justify-between border-b border-white/15 pb-3">
-              <span className="font-wordmark text-sm tracking-[0.08em]">BUILDORA</span>
+              <span className="font-wordmark text-sm tracking-[0.08em] inline-flex items-center gap-2">
+                <BuildoraLogo size={24} />
+                <span>BUILDORA</span>
+              </span>
               <button
                 onClick={() => setMenuOpen(false)}
                 className="flex items-center gap-1.5 font-mono-label text-[10px] tracking-[0.18em] uppercase px-2.5 py-1 border border-white/25 hover:bg-white hover:text-[#141414] transition-colors cursor-pointer"
@@ -208,7 +212,7 @@ export default function HomeClient({
               <span className="font-mono-label text-[9px] tracking-[0.16em] text-white/60 uppercase">
                 BUILDORA AI STUDIO
               </span>
-              <FourPointStar className="w-4 h-4" color="#EFECE6" />
+              <BuildoraLogo size={20} />
             </div>
           </div>
         </div>
@@ -222,8 +226,9 @@ export default function HomeClient({
         <div className="max-w-[1440px] mx-auto px-5 md:px-10 h-16 flex items-center justify-between">
           <Link
             href="/"
-            className="font-wordmark text-sm md:text-base tracking-[0.06em] flex items-center gap-2.5"
+            className="font-wordmark text-sm md:text-base tracking-[0.06em] flex items-center gap-2"
           >
+            <BuildoraLogo size={32} priority />
             <span>BUILDORA</span>
             <span
               className={`w-1.5 h-1.5 rounded-full ${
