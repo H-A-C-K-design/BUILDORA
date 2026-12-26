@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signInWithEmailAndPassword } from "firebase/auth";
-import { ArrowRight, AlertCircle, Lock, Mail } from "lucide-react";
+import { ArrowLeft, ArrowRight, AlertCircle, Lock, Mail } from "lucide-react";
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 import { FourPointStar, Reveal } from "@/components/home/RevealPrimitives";
 import OAuthButtons from "@/components/auth/OAuthButtons";
@@ -96,6 +96,14 @@ export default function LoginPage() {
 
       <div className="lg:col-span-7 flex items-center justify-center p-6 md:p-14">
         <div className="w-full max-w-md space-y-6">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 border border-[#141414]/20 bg-[#F6F4EF] hover:bg-[#141414] hover:text-[#EFECE6] px-3.5 py-2 font-mono-label text-[10px] tracking-[0.16em] uppercase text-[#141414] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Homepage</span>
+          </Link>
+
           <div>
             <p className="font-mono-label text-[11px] tracking-[0.18em] uppercase text-[#6F0D10] mb-2">
               / SIGN IN
