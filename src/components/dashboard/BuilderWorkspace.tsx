@@ -471,6 +471,7 @@ export default function BuilderWorkspace({
           setStreamedText("");
           await loadFiles();
           await loadDiagnostics();
+          window.dispatchEvent(new Event("buildora:credits-updated"));
           if (localhostState?.supported) {
             void runLocalhostAction("start");
           }

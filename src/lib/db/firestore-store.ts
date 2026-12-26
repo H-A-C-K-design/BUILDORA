@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase/admin";
+import {
+  deductCreditInWindow,
+  evaluateCreditWindow,
+  MAX_WINDOW_CREDITS,
+} from "@/lib/credits";
 
 export function nowIso(): string {
   return new Date().toISOString();
@@ -22,6 +27,7 @@ export interface FirestoreUser {
   role: "user" | "admin";
   credits_remaining: number;
   credits_used: number;
+  credits_reset_at?: string | null;
   email_verified: boolean;
   created_at: string;
   updated_at: string;
@@ -149,14 +155,31 @@ export async function ensureUserDocuments(opts: {
     await userRef.set({
       email: opts.email.toLowerCase(),
       role: "user",
-      credits_remaining: 1000,
+      credits_remaining: MAX_WINDOW_CREDITS,
       credits_used: 0,
+      credits_reset_at: ts,
       email_verified: Boolean(opts.emailVerified),
       created_at: ts,
       updated_at: ts,
     });
-  } else if (opts.emailVerified && !userSnap.data()?.email_verified) {
-    await userRef.update({ email_verified: true, updated_at: ts });
+  } else {
+    const existing = userSnap.data() as Partial<FirestoreUser>;
+    const quota = evaluateCreditWindow({
+      creditsRemaining: existing.credits_remaining,
+      creditsResetAt: existing.credits_reset_at ?? null,
+    });
+    const updates: Record<string, unknown> = {};
+    if (opts.emailVerified && !existing.email_verified) {
+      updates.email_verified = true;
+    }
+    if (quota.changed) {
+      updates.credits_remaining = quota.creditsRemaining;
+      updates.credits_reset_at = quota.creditsResetAt;
+    }
+    if (Object.keys(updates).length > 0) {
+      updates.updated_at = ts;
+      await userRef.update(updates);
+    }
   }
 
   if (!profileSnap.exists) {
@@ -343,6 +366,37 @@ export async function deleteProjectCascade(projectId: string) {
   await db.collection("projects").doc(projectId).delete();
 }
 
+export async function syncUserCreditWindow(
+  userId: string,
+  userData: Partial<FirestoreUser>
+): Promise<{
+  creditsRemaining: number;
+  creditsResetAt: string;
+  nextResetAt: string | null;
+}> {
+  const quota = evaluateCreditWindow({
+    creditsRemaining: userData.credits_remaining,
+    creditsResetAt: userData.credits_reset_at ?? null,
+  });
+  if (quota.changed) {
+    const db = getAdminDb();
+    await db
+      .collection("users")
+      .doc(userId)
+      .update({
+        credits_remaining: quota.creditsRemaining,
+        credits_reset_at: quota.creditsResetAt,
+        updated_at: nowIso(),
+      })
+      .catch(() => {});
+  }
+  return {
+    creditsRemaining: quota.creditsRemaining,
+    creditsResetAt: quota.creditsResetAt,
+    nextResetAt: quota.nextResetAt,
+  };
+}
+
 export async function recordAiUsage(opts: {
   userId: string;
   projectId: string;
@@ -351,9 +405,32 @@ export async function recordAiUsage(opts: {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  creditsCost?: number;
 }) {
   const db = getAdminDb();
-  const creditsDelta = Math.max(1, Math.ceil(opts.totalTokens / 1000));
+  const userRef = db.collection("users").doc(opts.userId);
+  const requestedCost = opts.creditsCost ?? 1;
+
+  const actualDeducted = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    if (!snap.exists) return 0;
+    const data = snap.data() as Partial<FirestoreUser>;
+    const deduction = deductCreditInWindow({
+      creditsRemaining: data.credits_remaining,
+      creditsResetAt: data.credits_reset_at ?? null,
+      cost: requestedCost,
+    });
+    tx.update(userRef, {
+      credits_remaining: deduction.creditsRemaining,
+      credits_reset_at: deduction.creditsResetAt,
+      ...(deduction.actualDeducted > 0
+        ? { credits_used: FieldValue.increment(deduction.actualDeducted) }
+        : {}),
+      updated_at: nowIso(),
+    });
+    return deduction.actualDeducted;
+  });
+
   await db.collection("usage_records").add({
     user_id: opts.userId,
     project_id: opts.projectId,
@@ -362,19 +439,7 @@ export async function recordAiUsage(opts: {
     prompt_tokens: opts.promptTokens,
     completion_tokens: opts.completionTokens,
     total_tokens: opts.totalTokens,
-    credits_delta: creditsDelta,
+    credits_delta: actualDeducted,
     created_at: nowIso(),
-  });
-
-  const userRef = db.collection("users").doc(opts.userId);
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(userRef);
-    if (!snap.exists) return;
-    const curr = (snap.data()?.credits_remaining as number) ?? 0;
-    tx.update(userRef, {
-      credits_remaining: Math.max(0, curr - creditsDelta),
-      credits_used: FieldValue.increment(creditsDelta),
-      updated_at: nowIso(),
-    });
   });
 }

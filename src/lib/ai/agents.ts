@@ -209,6 +209,12 @@ export async function* orchestrateBuildWorkflow(opts: {
   const includeOpenCode = Boolean(await resolveUserProviderKey(opts.userId, "opencode"));
   const opencodeSessionId = `ses_${opts.projectId}_${opts.conversationId}`.slice(0, 64);
   let totalTokensUsed = 0;
+  let creditChargedThisRun = false;
+  const consumeBuildCredit = (): number => {
+    if (creditChargedThisRun) return 0;
+    creditChargedThisRun = true;
+    return 1;
+  };
   let finalModelUsed = activeModel;
   let nextInteractionId: string | null = opts.previousInteractionId ?? null;
   let finalAssistantSummary = "Build cycle completed.";
@@ -300,6 +306,7 @@ ${existingFilesContext}`,
         promptTokens: plannerResp.promptTokens,
         completionTokens: plannerResp.completionTokens,
         totalTokens: plannerResp.totalTokens,
+        creditsCost: consumeBuildCredit(),
       });
 
       await recordAgentTask({
@@ -492,6 +499,7 @@ ${
         promptTokens: dbResp.promptTokens,
         completionTokens: dbResp.completionTokens,
         totalTokens: dbResp.totalTokens,
+        creditsCost: consumeBuildCredit(),
       });
 
       await recordAgentTask({
@@ -756,6 +764,7 @@ ${existingFilesContext}`;
             promptTokens: chunk.promptTokens,
             completionTokens: chunk.completionTokens,
             totalTokens: chunk.totalTokens,
+            creditsCost: consumeBuildCredit(),
           });
         }
       }

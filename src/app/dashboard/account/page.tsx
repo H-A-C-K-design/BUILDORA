@@ -2,13 +2,16 @@
 
 import React, { useEffect, useState } from "react";
 import { User, CheckCircle2, AlertCircle } from "lucide-react";
+import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
 
 export default function AccountPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
   const [bio, setBio] = useState("");
-  const [creditsRemaining, setCreditsRemaining] = useState(0);
+  const [creditsRemaining, setCreditsRemaining] = useState(MAX_WINDOW_CREDITS);
+  const [maxCredits, setMaxCredits] = useState(MAX_WINDOW_CREDITS);
+  const [nextCreditResetAt, setNextCreditResetAt] = useState<string | null>(null);
   const [creditsUsed, setCreditsUsed] = useState(0);
   const [usageHistory, setUsageHistory] = useState<
     Array<{
@@ -34,7 +37,9 @@ export default function AccountPage() {
           setEmail(d.user.email || "");
           setCompany(d.user.company || "");
           setBio(d.user.bio || "");
-          setCreditsRemaining(d.user.creditsRemaining ?? 0);
+          setCreditsRemaining(d.user.creditsRemaining ?? MAX_WINDOW_CREDITS);
+          setMaxCredits(d.user.maxCredits ?? MAX_WINDOW_CREDITS);
+          setNextCreditResetAt(d.user.nextCreditResetAt ?? null);
           setCreditsUsed(d.user.creditsUsed ?? 0);
         }
         setUsageHistory(d.usageHistory ?? []);
@@ -176,7 +181,14 @@ export default function AccountPage() {
               <p className="font-mono-label text-[10px] uppercase opacity-75">
                 Credits Remaining
               </p>
-              <p className="font-display text-4xl font-bold mt-1">{creditsRemaining}</p>
+              <p className="font-display text-4xl font-bold mt-1">
+                {creditsRemaining} / {maxCredits}
+              </p>
+              <p className="text-[11px] opacity-80 mt-1">
+                {nextCreditResetAt
+                  ? `Resets to ${maxCredits} in ${formatResetCountdown(nextCreditResetAt) ?? "soon"}`
+                  : `${maxCredits} credits per 8-hour window`}
+              </p>
             </div>
             <div className="bg-[#F6F4EF] border border-[#141414]/15 p-5">
               <p className="font-mono-label text-[10px] uppercase text-[#5C5953]">Credits Used</p>

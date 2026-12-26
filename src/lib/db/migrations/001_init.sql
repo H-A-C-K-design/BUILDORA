@@ -9,8 +9,9 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
-  credits_remaining INTEGER NOT NULL DEFAULT 1000,
+  credits_remaining INTEGER NOT NULL DEFAULT 8,
   credits_used INTEGER NOT NULL DEFAULT 0,
+  credits_reset_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   email_verified BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

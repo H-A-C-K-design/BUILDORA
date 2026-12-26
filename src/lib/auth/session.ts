@@ -3,9 +3,11 @@ import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import { isFirebaseAdminConfigured } from "@/lib/env";
 import {
   ensureUserDocuments,
+  syncUserCreditWindow,
   type FirestoreProfile,
   type FirestoreUser,
 } from "@/lib/db/firestore-store";
+import { MAX_WINDOW_CREDITS } from "@/lib/credits";
 
 export const SESSION_COOKIE_NAME = "buildora_session";
 const SESSION_DURATION_MS = 1000 * 60 * 60 * 24 * 5; // 5 days (Firebase max 14 days)
@@ -21,6 +23,9 @@ export interface SessionUser {
   preferredModel: string;
   creditsRemaining: number;
   creditsUsed: number;
+  creditsResetAt: string;
+  nextCreditResetAt: string | null;
+  maxCredits: number;
 }
 
 export async function createSessionCookieFromIdToken(idToken: string): Promise<{
@@ -96,6 +101,8 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     const profile = profileSnap.data() as Omit<FirestoreProfile, "id"> | undefined;
     if (!user) return null;
 
+    const quota = await syncUserCreditWindow(uid, user);
+
     return {
       id: uid,
       email: user.email || decoded.email || "",
@@ -105,8 +112,11 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       company: profile?.company ?? null,
       bio: profile?.bio ?? null,
       preferredModel: profile?.preferred_model || "gemini-4-hydrogen",
-      creditsRemaining: user.credits_remaining ?? 1000,
+      creditsRemaining: quota.creditsRemaining,
       creditsUsed: user.credits_used ?? 0,
+      creditsResetAt: quota.creditsResetAt,
+      nextCreditResetAt: quota.nextResetAt,
+      maxCredits: MAX_WINDOW_CREDITS,
     };
   } catch {
     return null;

@@ -8,6 +8,13 @@ import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/s
 import { bundleProjectPreview, validateLucideImports } from "../src/lib/preview/bundler.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
 import {
+  CREDIT_RESET_WINDOW_MS,
+  deductCreditInWindow,
+  evaluateCreditWindow,
+  formatResetCountdown,
+  MAX_WINDOW_CREDITS,
+} from "../src/lib/credits.ts";
+import {
   buildBaseMonacoExtraLibs,
   collectExtraPackageDeclarations,
   getMonacoLanguage,
@@ -595,4 +602,48 @@ test("Monaco library definitions include React, ReactDOM, Lucide icons, and work
   assert.equal(toMonacoModelPath("/src/App.tsx"), "file:///src/App.tsx");
   assert.equal(getMonacoLanguage("src/App.tsx"), "typescript");
   assert.equal(getMonacoLanguage("db/schema.sql"), "sql");
+});
+
+test("Credit quota limits users to 8 credits and resets automatically after 8 hours", () => {
+  const t0 = Date.parse("2026-12-26T10:00:00.000Z");
+
+  // Legacy 653-credit balance immediately migrates down to 8 credits
+  const migrated = evaluateCreditWindow({
+    creditsRemaining: 653,
+    creditsResetAt: null,
+    nowMs: t0,
+  });
+  assert.equal(migrated.creditsRemaining, MAX_WINDOW_CREDITS);
+  assert.equal(migrated.changed, true);
+
+  // First build deduction drops 8 -> 7 and starts 8-hour window
+  const d1 = deductCreditInWindow({
+    creditsRemaining: 8,
+    creditsResetAt: new Date(t0 - 60_000).toISOString(),
+    cost: 1,
+    nowMs: t0,
+  });
+  assert.equal(d1.actualDeducted, 1);
+  assert.equal(d1.creditsRemaining, 7);
+  assert.equal(d1.creditsResetAt, new Date(t0).toISOString());
+  assert.equal(formatResetCountdown(d1.nextResetAt, t0), "8h");
+
+  // Before 8 hours pass (7h 59m), remaining credits stay locked at 0 after spending all 8
+  const beforeReset = evaluateCreditWindow({
+    creditsRemaining: 0,
+    creditsResetAt: d1.creditsResetAt,
+    nowMs: t0 + CREDIT_RESET_WINDOW_MS - 60_000,
+  });
+  assert.equal(beforeReset.creditsRemaining, 0);
+  assert.equal(beforeReset.changed, false);
+
+  // After 8 hours elapse, credits reset cleanly back to 8
+  const afterReset = evaluateCreditWindow({
+    creditsRemaining: 0,
+    creditsResetAt: d1.creditsResetAt,
+    nowMs: t0 + CREDIT_RESET_WINDOW_MS,
+  });
+  assert.equal(afterReset.creditsRemaining, 8);
+  assert.equal(afterReset.nextResetAt, null);
+  assert.equal(afterReset.changed, true);
 });

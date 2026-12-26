@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 import type { SessionUser } from "@/lib/auth/session";
+import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
 import { FourPointStar } from "@/components/home/RevealPrimitives";
 
 interface DashboardShellProps {
@@ -71,6 +72,21 @@ export default function DashboardShell({
   const [runningLocalhostCount, setRunningLocalhostCount] = useState(0);
   const [manualTopBarHidden, setManualTopBarHidden] = useState<boolean | null>(null);
   const [studioFullscreen, setStudioFullscreen] = useState(false);
+  const [liveQuota, setLiveQuota] = useState<{
+    userId: string;
+    creditsRemaining: number;
+    nextCreditResetAt: string | null;
+  } | null>(null);
+
+  const creditsRemaining =
+    liveQuota?.userId === user.id ? liveQuota.creditsRemaining : user.creditsRemaining;
+  const nextCreditResetAt =
+    liveQuota?.userId === user.id ? liveQuota.nextCreditResetAt : user.nextCreditResetAt;
+  const maxCredits = user.maxCredits || MAX_WINDOW_CREDITS;
+  const resetCountdown = formatResetCountdown(nextCreditResetAt);
+  const creditsTitle = resetCountdown
+    ? `${creditsRemaining}/${maxCredits} credits · resets to ${maxCredits} in ${resetCountdown}`
+    : `${creditsRemaining}/${maxCredits} credits · resets every 8 hours`;
 
   const isBuilderRoute =
     pathname.includes("/builder") || pathname === "/dashboard/editor";
@@ -125,11 +141,27 @@ export default function DashboardShell({
     };
     window.addEventListener("buildora:studio-fullscreen", onFullscreen);
     window.addEventListener("buildora:toggle-topbar", onToggleTopbar);
+    const onCreditsUpdated = () => {
+      fetch("/api/account", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.user && typeof d.user.creditsRemaining === "number") {
+            setLiveQuota({
+              userId: d.user.id || user.id,
+              creditsRemaining: d.user.creditsRemaining,
+              nextCreditResetAt: d.user.nextCreditResetAt ?? null,
+            });
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("buildora:credits-updated", onCreditsUpdated);
     return () => {
       window.removeEventListener("buildora:studio-fullscreen", onFullscreen);
       window.removeEventListener("buildora:toggle-topbar", onToggleTopbar);
+      window.removeEventListener("buildora:credits-updated", onCreditsUpdated);
     };
-  }, [isBuilderRoute]);
+  }, [isBuilderRoute, user.id]);
 
   const handleLogout = async () => {
     if (isFirebaseClientReady()) {
@@ -343,9 +375,12 @@ export default function DashboardShell({
                 <Link
                   href="/dashboard/account"
                   className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#111827] hover:text-white text-[#111827] py-1.5 px-2.5 text-[11px] font-medium shadow-2xs transition-colors"
+                  title={creditsTitle}
                 >
                   <Sparkles className="w-3 h-3" />
-                  <span>{user.creditsRemaining} Credits</span>
+                  <span>
+                    {creditsRemaining} / {maxCredits} Credits
+                  </span>
                 </Link>
                 <button
                   onClick={() => setShowHelp(true)}
@@ -525,10 +560,12 @@ export default function DashboardShell({
             <Link
               href="/dashboard/account"
               className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-1.5 text-[11px] font-medium text-[#111827]"
-              title="Available AI studio credits"
+              title={creditsTitle}
             >
               <Coins className="w-3.5 h-3.5 text-amber-600" />
-              <span>{user.creditsRemaining} Credits</span>
+              <span>
+                {creditsRemaining} / {maxCredits} Credits
+              </span>
             </Link>
 
             <div className="relative">

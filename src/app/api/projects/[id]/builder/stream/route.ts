@@ -7,6 +7,7 @@ import { orchestrateBuildWorkflow, type AgentName } from "@/lib/ai/agents";
 import { AiConfigurationError } from "@/lib/ai/client";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { redactSecretsInText } from "@/lib/security/scanner";
+import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -46,7 +47,13 @@ export async function POST(
       return jsonError("Rate limit exceeded for AI builder requests. Please wait before retrying.", 429);
     }
     if (user.creditsRemaining <= 0) {
-      return jsonError("No AI credits remaining. Replenish credits to continue building.", 402);
+      const countdown = formatResetCountdown(user.nextCreditResetAt);
+      return jsonError(
+        `All ${MAX_WINDOW_CREDITS} credits used for this 8-hour window. Credits reset automatically after 8 hours${
+          countdown ? ` (in ${countdown})` : ""
+        }.`,
+        402
+      );
     }
     const { id: projectId } = await context.params;
     const body = streamSchema.parse(await req.json());

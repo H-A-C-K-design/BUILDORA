@@ -6,6 +6,7 @@ import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
 import { executeProjectSecurityScan } from "@/lib/ai/agents";
 import { sanitizeDownloadFilename } from "@/lib/security/paths";
 import { checkRateLimit } from "@/lib/security/rate-limit";
+import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -136,8 +137,11 @@ export async function POST(
     const project = await getOwnedProject(projectId, user.id);
     if (!project) return jsonError("Project not found", 404);
     if (body.useAiReview && user.creditsRemaining <= 0) {
+      const countdown = formatResetCountdown(user.nextCreditResetAt);
       return jsonError(
-        "Insufficient AI credits for AI Security Agent review. Run static-only checks or replenish credits.",
+        `All ${MAX_WINDOW_CREDITS} credits used for AI review. Run static-only checks or wait for your 8-hour reset${
+          countdown ? ` (in ${countdown})` : ""
+        }.`,
         402
       );
     }
