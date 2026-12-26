@@ -31,6 +31,16 @@ export const ALLOWED_ANTHROPIC_MODELS = [
   "claude-haiku-4-5",
 ] as const;
 
+export const ALLOWED_OPENCODE_MODELS = [
+  "opencode:deepseek-v4.1-flash-free",
+  "opencode:big-pickle",
+  "opencode:mimo-v2.6-flash-free",
+  "opencode:deepseek-v4.1-flash",
+  "opencode-go:deepseek-v4.1-flash",
+  "opencode-go:glm-5.3",
+  "opencode-go:qwen3.8-max",
+] as const;
+
 export const ALLOWED_CUSTOM_MODELS = [
   "buildora-web-1.5b-local",
   "qwen2.5-coder-7b-local",
@@ -117,12 +127,19 @@ export function isHybridMixModel(requested?: string | null): boolean {
 }
 
 export function normalizeModelId(requested?: string | null): {
-  provider: "gemini" | "openai" | "anthropic" | "custom";
+  provider: "gemini" | "openai" | "anthropic" | "opencode" | "custom";
   model: string;
 } {
   const raw = (requested ?? "gemini-4-hydrogen").trim();
   if (raw === HYBRID_MIX_MODEL_ID) {
     return { provider: "gemini", model: "gemini-3.5-flash-lite" };
+  }
+  if (
+    (ALLOWED_OPENCODE_MODELS as readonly string[]).includes(raw) ||
+    raw.startsWith("opencode:") ||
+    raw.startsWith("opencode-go:")
+  ) {
+    return { provider: "opencode", model: raw };
   }
   if (
     (ALLOWED_CUSTOM_MODELS as readonly string[]).includes(raw) ||
@@ -167,7 +184,8 @@ export const AUTO_FAILOVER_MODELS = [
 export function buildFailoverCandidateList(
   requested?: string | null,
   allowFailover = true,
-  geminiOnly = false
+  geminiOnly = false,
+  includeOpenCode = false
 ): string[] {
   const { provider, model: normalized } = normalizeModelId(requested);
   if (geminiOnly) {
@@ -175,8 +193,15 @@ export function buildFailoverCandidateList(
     if (!allowFailover) {
       return [start];
     }
-    const geminiList = [start, ...ALLOWED_GEMINI_MODELS];
-    return Array.from(new Set(geminiList));
+    const list: string[] = [start, ...ALLOWED_GEMINI_MODELS];
+    if (includeOpenCode) {
+      list.push(
+        "opencode:deepseek-v4.1-flash-free",
+        "opencode:big-pickle",
+        "opencode:mimo-v2.6-flash-free"
+      );
+    }
+    return Array.from(new Set(list));
   }
   if (!allowFailover) {
     return [normalized];

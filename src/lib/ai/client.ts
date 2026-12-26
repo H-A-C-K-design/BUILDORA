@@ -6,6 +6,7 @@ import {
   ALLOWED_GEMINI_MODELS,
   ALLOWED_OPENAI_MODELS,
   ALLOWED_ANTHROPIC_MODELS,
+  ALLOWED_OPENCODE_MODELS,
   ALLOWED_CUSTOM_MODELS,
   buildFailoverCandidateList,
   formatModelExhaustionMessage,
@@ -23,6 +24,7 @@ export {
   ALLOWED_GEMINI_MODELS,
   ALLOWED_OPENAI_MODELS,
   ALLOWED_ANTHROPIC_MODELS,
+  ALLOWED_OPENCODE_MODELS,
   ALLOWED_CUSTOM_MODELS,
   buildFailoverCandidateList,
   normalizeModelId,
@@ -39,7 +41,7 @@ export class AiConfigurationError extends Error {
 
 export async function resolveUserProviderKey(
   userId: string,
-  provider: "gemini" | "openai" | "anthropic" | "github" | "vercel" | "supabase"
+  provider: "gemini" | "openai" | "anthropic" | "opencode" | "github" | "vercel" | "supabase"
 ): Promise<string | null> {
   // Always prioritize the user's own connected key in Dashboard -> Integrations
   // so adding a funded API key overrides platform fallback environment keys.
@@ -66,6 +68,10 @@ export async function resolveUserProviderKey(
     if (envKey) return envKey;
   } else if (provider === "anthropic") {
     const envKey = process.env.ANTHROPIC_API_KEY?.trim();
+    if (envKey) return envKey;
+  } else if (provider === "opencode") {
+    const envKey =
+      process.env.OPENCODE_API_KEY?.trim() || process.env.OPENCODE_ZEN_API_KEY?.trim();
     if (envKey) return envKey;
   } else if (provider === "github") {
     const envKey = process.env.GITHUB_TOKEN?.trim();
@@ -237,6 +243,15 @@ function isAccountWideFailure(err: unknown): boolean {
 
 function summarizeProviderError(model: string, err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err ?? "Model error");
+  if (/FreeUsageLimitError|free usage limit reached/i.test(msg)) {
+    return `${model}: OpenCode free usage limit reached`;
+  }
+  if (/balance is empty/i.test(msg)) {
+    return `${model}: OpenCode balance empty`;
+  }
+  if (/doesn't have OpenCode Go/i.test(msg)) {
+    return `${model}: OpenCode Go subscription required`;
+  }
   if (/credit_balance_exhausted|insufficient_quota|no credits/i.test(msg)) {
     return `${model}: credits exhausted`;
   }
@@ -609,6 +624,211 @@ async function invokeCustomOnce(opts: {
   };
 }
 
+function parseOpenCodeTarget(requestedModel: string): {
+  endpointUrl: string;
+  remoteModel: string;
+} {
+  const trimmed = requestedModel.trim();
+  const isGo = trimmed.startsWith("opencode-go:");
+  const customBase = process.env.OPENCODE_BASE_URL?.trim().replace(/\/+$/, "");
+  const endpointUrl = customBase
+    ? `${customBase}/chat/completions`
+    : isGo
+    ? "https://opencode.ai/inference/go/v1/chat/completions"
+    : "https://opencode.ai/zen/v1/chat/completions";
+  const remoteModel = trimmed.replace(/^(?:opencode-go:|opencode:)/, "") || "deepseek-v4.1-flash-free";
+  return { endpointUrl, remoteModel };
+}
+
+async function callOpenCodeChatEndpoint(opts: {
+  userId?: string;
+  requestedModel: string;
+  systemInstruction: string;
+  prompt: string;
+  attachments?: MultimodalAttachment[];
+  jsonSchema?: Record<string, unknown>;
+  stream: boolean;
+  sessionId?: string;
+  signal?: AbortSignal;
+}): Promise<Response> {
+  const apiKey = await resolveUserProviderKey(opts.userId ?? "", "opencode");
+  if (!apiKey) {
+    throw new AiConfigurationError(
+      "OPENCODE_API_KEY is not configured in .env.local or Integrations.",
+      "opencode"
+    );
+  }
+  const { endpointUrl, remoteModel } = parseOpenCodeTarget(opts.requestedModel);
+  const textParts: string[] = [opts.prompt];
+  for (const att of opts.attachments ?? []) {
+    if (att.textContent) {
+      textParts.push(`\n--- Attached file (${att.name}) ---\n${att.textContent}\n`);
+    }
+  }
+
+  const res = await fetch(endpointUrl, {
+    method: "POST",
+    cache: "no-store",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      "x-opencode-session": opts.sessionId?.trim() || "ses_buildora_web",
+    },
+    body: JSON.stringify({
+      model: remoteModel,
+      messages: [
+        {
+          role: "system",
+          content:
+            opts.systemInstruction +
+            (opts.jsonSchema ? "\nReturn ONLY strict valid JSON object." : ""),
+        },
+        { role: "user", content: textParts.join("\n") },
+      ],
+      temperature: 0.2,
+      max_tokens: 8192,
+      ...(opts.stream ? { stream: true } : {}),
+    }),
+    signal: opts.signal,
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    if (
+      res.status === 401 ||
+      res.status === 402 ||
+      res.status === 403 ||
+      /FreeUsageLimitError|Free usage limit reached|balance is empty|doesn't have OpenCode Go/i.test(
+        errText
+      )
+    ) {
+      throw new AiConfigurationError(
+        `OpenCode API error (${res.status}): ${errText.slice(0, 220)}`,
+        "opencode"
+      );
+    }
+    throw new Error(`OpenCode API error (${res.status}): ${errText.slice(0, 220)}`);
+  }
+
+  return res;
+}
+
+async function invokeOpenCodeOnce(opts: {
+  userId: string;
+  model: string;
+  systemInstruction: string;
+  prompt: string;
+  attachments?: MultimodalAttachment[];
+  jsonSchema?: Record<string, unknown>;
+  sessionId?: string;
+  signal?: AbortSignal;
+}): Promise<ModelTextResult> {
+  const res = await callOpenCodeChatEndpoint({
+    userId: opts.userId,
+    requestedModel: opts.model,
+    systemInstruction: opts.systemInstruction,
+    prompt: opts.prompt,
+    attachments: opts.attachments,
+    jsonSchema: opts.jsonSchema,
+    stream: false,
+    sessionId: opts.sessionId,
+    signal: opts.signal,
+  });
+
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  };
+  return {
+    text: json.choices?.[0]?.message?.content ?? "",
+    interactionId: null,
+    modelUsed: opts.model,
+    promptTokens: json.usage?.prompt_tokens ?? 0,
+    completionTokens: json.usage?.completion_tokens ?? 0,
+    totalTokens: json.usage?.total_tokens ?? 0,
+  };
+}
+
+async function* streamOpenAiCompatibleSse(opts: {
+  res: Response;
+  model: string;
+  initialModel: string;
+  firstFailure?: string;
+  watchdog: { bump: () => void };
+  signal?: AbortSignal;
+}): AsyncGenerator<
+  | { type: "delta"; text: string }
+  | {
+      type: "completed";
+      fullText: string;
+      interactionId: null;
+      modelUsed: string;
+      promptTokens: number;
+      completionTokens: number;
+      totalTokens: number;
+      switchedFrom?: string;
+      switchReason?: string;
+    }
+> {
+  if (!opts.res.body) {
+    throw new Error("Stream returned empty body.");
+  }
+  opts.watchdog.bump();
+
+  const reader = opts.res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let fullText = "";
+  let promptTokens = 0;
+  let completionTokens = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (opts.signal?.aborted) throw new Error("ABORTED_BY_USER");
+    opts.watchdog.bump();
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop() ?? "";
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const payloadStr = line.slice(5).trim();
+      if (!payloadStr || payloadStr === "[DONE]") continue;
+      try {
+        const parsed = JSON.parse(payloadStr) as {
+          choices?: Array<{ delta?: { content?: string } }>;
+          usage?: { prompt_tokens?: number; completion_tokens?: number };
+        };
+        const delta = parsed.choices?.[0]?.delta?.content ?? "";
+        if (delta) {
+          fullText += delta;
+          yield { type: "delta", text: delta };
+        }
+        if (parsed.usage) {
+          promptTokens = parsed.usage.prompt_tokens ?? promptTokens;
+          completionTokens = parsed.usage.completion_tokens ?? completionTokens;
+        }
+      } catch {
+        // ignore partial non-JSON lines
+      }
+    }
+  }
+
+  yield {
+    type: "completed",
+    fullText,
+    interactionId: null,
+    modelUsed: opts.model,
+    promptTokens,
+    completionTokens,
+    totalTokens: promptTokens + completionTokens,
+    ...(opts.model !== opts.initialModel
+      ? { switchedFrom: opts.initialModel, switchReason: opts.firstFailure }
+      : {}),
+  };
+}
+
 async function invokeGeminiOnce(opts: {
   userId: string;
   model: string;
@@ -694,6 +914,8 @@ export async function runTextModel(opts: {
   jsonSchema?: Record<string, unknown>;
   allowFailover?: boolean;
   geminiOnly?: boolean;
+  includeOpenCode?: boolean;
+  sessionId?: string;
   signal?: AbortSignal;
   skipAutoSpawn?: boolean;
 }): Promise<ModelTextResult> {
@@ -703,9 +925,12 @@ export async function runTextModel(opts: {
   const candidates = buildFailoverCandidateList(
     opts.requestedModel,
     opts.allowFailover ?? true,
-    opts.geminiOnly ?? false
+    opts.geminiOnly ?? false,
+    opts.includeOpenCode ?? false
   );
-  const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic" | "custom">();
+  const exhaustedProviders = new Set<
+    "gemini" | "openai" | "anthropic" | "opencode" | "custom"
+  >();
   const failures: string[] = [];
 
   const perAttemptTimeoutMs = opts.jsonSchema ? DEFAULT_JSON_TIMEOUT_MS : DEFAULT_TEXT_TIMEOUT_MS;
@@ -752,6 +977,17 @@ export async function runTextModel(opts: {
               prompt: opts.prompt,
               attachments: opts.attachments,
               jsonSchema: opts.jsonSchema,
+              signal: attemptSignal,
+            })
+          : provider === "opencode"
+          ? await invokeOpenCodeOnce({
+              userId: opts.userId,
+              model,
+              systemInstruction: opts.systemInstruction,
+              prompt: opts.prompt,
+              attachments: opts.attachments,
+              jsonSchema: opts.jsonSchema,
+              sessionId: opts.sessionId,
               signal: attemptSignal,
             })
           : await invokeGeminiOnce({
@@ -806,6 +1042,8 @@ export async function* streamTextModel(opts: {
   previousInteractionId?: string | null;
   allowFailover?: boolean;
   geminiOnly?: boolean;
+  includeOpenCode?: boolean;
+  sessionId?: string;
   signal?: AbortSignal;
 }): AsyncGenerator<
   | { type: "delta"; text: string }
@@ -827,9 +1065,12 @@ export async function* streamTextModel(opts: {
   const candidates = buildFailoverCandidateList(
     opts.requestedModel,
     opts.allowFailover ?? true,
-    opts.geminiOnly ?? false
+    opts.geminiOnly ?? false,
+    opts.includeOpenCode ?? false
   );
-  const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic" | "custom">();
+  const exhaustedProviders = new Set<
+    "gemini" | "openai" | "anthropic" | "opencode" | "custom"
+  >();
   const failures: string[] = [];
 
   type StreamEvent = {
@@ -856,83 +1097,57 @@ export async function* streamTextModel(opts: {
       continue;
     }
 
-    if (provider === "custom") {
-      let fullText = "";
+    if (provider === "custom" || provider === "opencode") {
+      let emittedDelta = false;
       const watchdog = createStreamWatchdog(opts.signal);
       try {
-        const { res } = await callCustomChatEndpoint({
-          userId: opts.userId,
-          requestedModel: model,
-          systemInstruction: opts.systemInstruction,
-          prompt: opts.prompt,
-          attachments: opts.attachments,
-          stream: true,
-          signal: watchdog.signal,
-        });
-        if (!res.body) {
-          throw new Error("Custom LLM stream returned empty body.");
-        }
-        watchdog.bump();
+        const res =
+          provider === "opencode"
+            ? await callOpenCodeChatEndpoint({
+                userId: opts.userId,
+                requestedModel: model,
+                systemInstruction: opts.systemInstruction,
+                prompt: opts.prompt,
+                attachments: opts.attachments,
+                stream: true,
+                sessionId: opts.sessionId,
+                signal: watchdog.signal,
+              })
+            : (
+                await callCustomChatEndpoint({
+                  userId: opts.userId,
+                  requestedModel: model,
+                  systemInstruction: opts.systemInstruction,
+                  prompt: opts.prompt,
+                  attachments: opts.attachments,
+                  stream: true,
+                  signal: watchdog.signal,
+                })
+              ).res;
 
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = "";
-        let promptTokens = 0;
-        let completionTokens = 0;
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (opts.signal?.aborted) throw new Error("ABORTED_BY_USER");
-          watchdog.bump();
-          buf += decoder.decode(value, { stream: true });
-          const lines = buf.split(/\r?\n/);
-          buf = lines.pop() ?? "";
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line.startsWith("data:")) continue;
-            const payloadStr = line.slice(5).trim();
-            if (!payloadStr || payloadStr === "[DONE]") continue;
-            try {
-              const parsed = JSON.parse(payloadStr) as {
-                choices?: Array<{ delta?: { content?: string } }>;
-                usage?: { prompt_tokens?: number; completion_tokens?: number };
-              };
-              const delta = parsed.choices?.[0]?.delta?.content ?? "";
-              if (delta) {
-                fullText += delta;
-                yield { type: "delta", text: delta };
-              }
-              if (parsed.usage) {
-                promptTokens = parsed.usage.prompt_tokens ?? promptTokens;
-                completionTokens = parsed.usage.completion_tokens ?? completionTokens;
-              }
-            } catch {
-              // ignore partial non-JSON lines
-            }
+        for await (const chunk of streamOpenAiCompatibleSse({
+          res,
+          model,
+          initialModel,
+          firstFailure: failures[0],
+          watchdog,
+          signal: opts.signal,
+        })) {
+          if (chunk.type === "delta") {
+            emittedDelta = true;
+            yield chunk;
+          } else {
+            yield chunk;
+            return;
           }
         }
-
-        yield {
-          type: "completed",
-          fullText,
-          interactionId: null,
-          modelUsed: model,
-          promptTokens,
-          completionTokens,
-          totalTokens: promptTokens + completionTokens,
-          ...(model !== initialModel
-            ? { switchedFrom: initialModel, switchReason: failures[0] }
-            : {}),
-        };
-        return;
       } catch (err) {
         if (opts.signal?.aborted || (err instanceof Error && err.message === "ABORTED_BY_USER")) {
           throw err;
         }
-        if (!fullText) {
+        if (!emittedDelta) {
           failures.push(summarizeProviderError(model, err));
-          if (isAccountWideFailure(err)) exhaustedProviders.add("custom");
+          if (isAccountWideFailure(err)) exhaustedProviders.add(provider);
           continue;
         }
         throw err;

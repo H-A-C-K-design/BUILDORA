@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
 const saveIntegrationSchema = z.object({
   provider: z.enum([
     "gemini",
+    "opencode",
     "openai",
     "anthropic",
     "github",
@@ -69,6 +70,12 @@ export async function GET() {
         record: byProvider.get("gemini") ?? null,
       },
       {
+        provider: "opencode",
+        name: "OpenCode AI (Zen / Go)",
+        envConfigured: env.opencodeConfigured,
+        record: byProvider.get("opencode") ?? null,
+      },
+      {
         provider: "github",
         name: "GitHub API",
         envConfigured: env.githubConfigured,
@@ -120,6 +127,36 @@ export async function POST(req: Request) {
       } catch (e) {
         return jsonError(
           `Gemini credential check failed: ${e instanceof Error ? e.message : "Invalid key"}`,
+          400
+        );
+      }
+    } else if (body.provider === "opencode") {
+      const modelsRes = await fetch("https://opencode.ai/zen/v1/models", {
+        headers: { Authorization: `Bearer ${body.apiKey}` },
+      });
+      if (!modelsRes.ok) {
+        return jsonError(`OpenCode API credential check failed (HTTP ${modelsRes.status}).`, 400);
+      }
+      const probeRes = await fetch("https://opencode.ai/zen/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${body.apiKey}`,
+          "x-opencode-session": "ses_buildora_verify",
+        },
+        body: JSON.stringify({
+          model: "deepseek-v4.1-flash-free",
+          messages: [{ role: "user", content: "OK" }],
+          max_tokens: 4,
+        }),
+      });
+      if (!probeRes.ok) {
+        const probeErr = (await probeRes.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        return jsonError(
+          probeErr.error?.message ||
+            `OpenCode API inference check failed (HTTP ${probeRes.status}). Check OpenCode usage/balance.`,
           400
         );
       }

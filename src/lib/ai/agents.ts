@@ -9,6 +9,7 @@ import {
   upsertProjectFile,
 } from "@/lib/db/firestore-store";
 import {
+  resolveUserProviderKey,
   runTextModel,
   streamTextModel,
   type MultimodalAttachment,
@@ -205,6 +206,8 @@ export async function* orchestrateBuildWorkflow(opts: {
   const requestedNorm = normalizeModelId(opts.requestedModel || project.preferred_model);
   let activeModel =
     requestedNorm.provider === "gemini" ? requestedNorm.model : GEMINI_DEFAULT_MODEL;
+  const includeOpenCode = Boolean(await resolveUserProviderKey(opts.userId, "opencode"));
+  const opencodeSessionId = `ses_${opts.projectId}_${opts.conversationId}`.slice(0, 64);
   let totalTokensUsed = 0;
   let finalModelUsed = activeModel;
   let nextInteractionId: string | null = opts.previousInteractionId ?? null;
@@ -267,6 +270,8 @@ ${existingFilesContext}`,
         },
         allowFailover: opts.allowFailover,
         geminiOnly: true,
+        includeOpenCode,
+        sessionId: opencodeSessionId,
         signal: opts.signal,
       });
 
@@ -398,6 +403,8 @@ ${
         },
         allowFailover: opts.allowFailover,
         geminiOnly: true,
+        includeOpenCode,
+        sessionId: opencodeSessionId,
         signal: opts.signal,
       });
 
@@ -681,6 +688,8 @@ ${existingFilesContext}`;
         previousInteractionId: opts.previousInteractionId,
         allowFailover: opts.allowFailover,
         geminiOnly: true,
+        includeOpenCode,
+        sessionId: opencodeSessionId,
         signal: opts.signal,
       })) {
         if (chunk.type === "delta") {
@@ -1002,6 +1011,8 @@ Broken Source File (${brokenFile.path}):
 ${brokenFile.content.slice(0, 28_000)}`,
             allowFailover: opts.allowFailover,
             geminiOnly: true,
+            includeOpenCode,
+            sessionId: opencodeSessionId,
             signal: opts.signal,
           });
           totalTokensUsed += repairResp.totalTokens;

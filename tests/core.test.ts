@@ -131,6 +131,18 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
   const geminiOnlyChain = buildFailoverCandidateList("qwen2.5-coder-7b-local", true, true);
   assert.equal(geminiOnlyChain[0], GEMINI_DEFAULT_MODEL);
   assert.equal(geminiOnlyChain.every((m) => m.startsWith("gemini-")), true);
+
+  assert.deepEqual(normalizeModelId("opencode:deepseek-v4.1-flash-free"), {
+    provider: "opencode",
+    model: "opencode:deepseek-v4.1-flash-free",
+  });
+  assert.deepEqual(normalizeModelId("opencode-go:deepseek-v4.1-flash"), {
+    provider: "opencode",
+    model: "opencode-go:deepseek-v4.1-flash",
+  });
+  const withOpenCode = buildFailoverCandidateList("qwen2.5-coder-7b-local", true, true, true);
+  assert.equal(withOpenCode[0], GEMINI_DEFAULT_MODEL);
+  assert.equal(withOpenCode.includes("opencode:deepseek-v4.1-flash-free"), true);
 });
 
 test("Bundler reconciles named-only and default-only component exports across modules", async () => {

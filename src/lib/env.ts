@@ -4,6 +4,7 @@ export interface EnvHealth {
   databaseConfigured: boolean;
   postgresConfigured: boolean;
   geminiConfigured: boolean;
+  opencodeConfigured: boolean;
   openaiConfigured: boolean;
   anthropicConfigured: boolean;
   githubConfigured: boolean;
@@ -40,6 +41,9 @@ export function getEnvHealth(): EnvHealth {
   const geminiConfigured = Boolean(
     process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim()
   );
+  const opencodeConfigured = Boolean(
+    process.env.OPENCODE_API_KEY?.trim() || process.env.OPENCODE_ZEN_API_KEY?.trim()
+  );
   const openaiConfigured = Boolean(process.env.OPENAI_API_KEY?.trim());
   const anthropicConfigured = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
   const githubConfigured = Boolean(process.env.GITHUB_TOKEN?.trim());
@@ -73,6 +77,7 @@ export function getEnvHealth(): EnvHealth {
     databaseConfigured,
     postgresConfigured,
     geminiConfigured,
+    opencodeConfigured,
     openaiConfigured,
     anthropicConfigured,
     githubConfigured,
