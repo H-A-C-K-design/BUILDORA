@@ -19,7 +19,7 @@ import {
   ExternalLink,
   Code2,
 } from "lucide-react";
-import { HYBRID_MIX_MODEL_ID } from "@/lib/ai/models";
+import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 import { FourPointStar } from "@/components/home/RevealPrimitives";
 
 interface OverviewData {
@@ -142,7 +142,7 @@ export default function DashboardOverviewPage() {
           description: prompt.slice(0, 300),
           applicationType: "SaaS Platform",
           framework: selectedFramework,
-          preferredModel: HYBRID_MIX_MODEL_ID,
+          preferredModel: GEMINI_DEFAULT_MODEL,
           databasePreference: "Firebase Firestore",
           authRequired: true,
           creationSource: "prompt",
@@ -183,8 +183,7 @@ export default function DashboardOverviewPage() {
     );
   }
 
-  const aiReady =
-    data.env.geminiConfigured || data.env.openaiConfigured || data.env.anthropicConfigured;
+  const aiReady = data.env.geminiConfigured;
   const firstName = data.user.fullName.split(" ")[0] || "Builder";
 
   const filteredProjects = data.projects.filter(
@@ -202,9 +201,9 @@ export default function DashboardOverviewPage() {
             <div className="flex items-start gap-2.5 text-xs text-amber-900">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
-                <p className="font-semibold">AI Provider Key Needed</p>
+                <p className="font-semibold">Gemini API Key Needed</p>
                 <p className="opacity-85">
-                  Configure Gemini, OpenAI, or Anthropic credentials in Integrations to run builds.
+                  Configure your Google Gemini API key in Integrations to run website builds.
                 </p>
               </div>
             </div>

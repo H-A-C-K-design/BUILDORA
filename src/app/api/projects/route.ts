@@ -13,7 +13,7 @@ import {
   detectLanguageFromPath,
 } from "@/lib/projects/templates";
 import { resolveUserProviderKey } from "@/lib/ai/client";
-import { HYBRID_MIX_MODEL_ID } from "@/lib/ai/models";
+import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 import { sanitizeRelativeProjectPath, validateGithubRepoUrl } from "@/lib/security/paths";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +32,7 @@ const createProjectSchema = z.object({
     "Custom Application",
   ]),
   framework: z.string().trim().min(2).max(60).default("Next.js (TypeScript)"),
-  preferredModel: z.string().trim().min(2).max(60).default(HYBRID_MIX_MODEL_ID),
+  preferredModel: z.string().trim().min(2).max(60).default(GEMINI_DEFAULT_MODEL),
   databasePreference: z.string().trim().min(2).max(60).default("Firebase Firestore"),
   authRequired: z.boolean().default(true),
   creationSource: z.enum(["prompt", "github", "upload", "template"]).default("prompt"),

@@ -14,6 +14,7 @@ import {
   toMonacoModelPath,
 } from "../src/lib/editor/monaco-libs.ts";
 import {
+  GEMINI_DEFAULT_MODEL,
   HYBRID_MIX_MODEL_ID,
   isHybridMixModel,
   normalizeModelId,
@@ -122,8 +123,14 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
     allowFailover: true,
     failures: ["gemini-3.5-flash-lite: unauthorized key"],
     cloudHost: "Render",
+    geminiOnly: true,
   });
+  assert.equal(renderExhaustErr.includes("Gemini generation failed"), true);
   assert.equal(renderExhaustErr.includes("On Render, update GEMINI_API_KEY"), true);
+
+  const geminiOnlyChain = buildFailoverCandidateList("qwen2.5-coder-7b-local", true, true);
+  assert.equal(geminiOnlyChain[0], GEMINI_DEFAULT_MODEL);
+  assert.equal(geminiOnlyChain.every((m) => m.startsWith("gemini-")), true);
 });
 
 test("Bundler reconciles named-only and default-only component exports across modules", async () => {

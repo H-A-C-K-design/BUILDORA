@@ -1,10 +1,11 @@
+export const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite" as const;
 export const HYBRID_MIX_MODEL_ID = "buildora-mix-llm-gemini" as const;
 
 export const ALLOWED_GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
   "gemini-4-hydrogen",
   "gemini-4-neon",
   "gemini-4-carbon",
-  "gemini-3.5-flash-lite",
 ] as const;
 
 export const ALLOWED_OPENAI_MODELS = [
@@ -150,6 +151,8 @@ export function normalizeModelId(requested?: string | null): {
 export const AUTO_FAILOVER_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gemini-4-carbon",
   "gpt-4.1",
   "gpt-4o",
   "claude-sonnet-5-6",
@@ -159,13 +162,22 @@ export const AUTO_FAILOVER_MODELS = [
 
 /**
  * Returns an ordered, deduplicated failover chain starting with the requested model
- * and falling back to healthy fast Gemini and cross-provider models automatically.
+ * and falling back automatically (or restricted strictly to Gemini models when geminiOnly=true).
  */
 export function buildFailoverCandidateList(
   requested?: string | null,
-  allowFailover = true
+  allowFailover = true,
+  geminiOnly = false
 ): string[] {
-  const { model: normalized } = normalizeModelId(requested);
+  const { provider, model: normalized } = normalizeModelId(requested);
+  if (geminiOnly) {
+    const start = provider === "gemini" ? normalized : GEMINI_DEFAULT_MODEL;
+    if (!allowFailover) {
+      return [start];
+    }
+    const geminiList = [start, ...ALLOWED_GEMINI_MODELS];
+    return Array.from(new Set(geminiList));
+  }
   if (!allowFailover) {
     return [normalized];
   }
@@ -195,9 +207,16 @@ export function formatModelExhaustionMessage(opts: {
   allowFailover: boolean;
   failures: string[];
   cloudHost?: string | null;
+  geminiOnly?: boolean;
 }): string {
   const targetModel = normalizeModelId(opts.requestedModel).model;
   const joined = opts.failures.join("; ");
+  if (opts.geminiOnly) {
+    if (opts.cloudHost) {
+      return `Gemini generation failed (${joined}). On ${opts.cloudHost}, update GEMINI_API_KEY in Environment Variables (local .env.local does not deploy) or save your Gemini API key in Dashboard -> Integrations.`;
+    }
+    return `Gemini generation failed (${joined}). Add a valid GEMINI_API_KEY in .env.local or Dashboard -> Integrations.`;
+  }
   if (!opts.allowFailover) {
     if (/QLoRA|GPU.*busy/i.test(joined)) {
       return `${targetModel} cannot run right now because the local GPU is busy running QLoRA model training. Turn Auto-Fallback On or switch to a cloud model (e.g., gemini-3.5-flash-lite).`;

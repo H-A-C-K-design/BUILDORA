@@ -28,7 +28,7 @@ export default function SettingsPage() {
           MANAGED CLOUD AI ENGINE
         </h2>
         <p className="text-xs text-[#141414]/75 leading-relaxed">
-          Buildora AI automatically manages generation routing directly on your deployed server using your configured Gemini API key (with automatic failover) and optional active local tunnel if connected—no manual model selection needed.
+          Buildora AI builds websites directly on your deployed server using only your Google Gemini API key (no model selection or local GPU required).
         </p>
         <Link
           href="/dashboard/integrations"

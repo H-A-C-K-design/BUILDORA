@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { Plug, CheckCircle2, Trash2, AlertCircle } from "lucide-react";
 
 interface ProviderRow {
-  provider: "gemini" | "openai" | "anthropic" | "github" | "vercel" | "supabase";
+  provider: "gemini" | "github" | "vercel" | "supabase";
   name: string;
   envConfigured: boolean;
   record: {

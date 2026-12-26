@@ -11,7 +11,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { STARTER_TEMPLATES } from "@/lib/projects/templates";
-import { HYBRID_MIX_MODEL_ID } from "@/lib/ai/models";
+import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 
 const APP_TYPES = [
   "Business Website",
@@ -70,7 +70,7 @@ export default function CreateProjectPage() {
           description,
           applicationType,
           framework,
-          preferredModel: HYBRID_MIX_MODEL_ID,
+          preferredModel: GEMINI_DEFAULT_MODEL,
           databasePreference,
           authRequired,
           creationSource: source,

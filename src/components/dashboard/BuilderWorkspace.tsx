@@ -38,7 +38,7 @@ import {
   Minimize2,
   PanelTopOpen,
 } from "lucide-react";
-import { HYBRID_MIX_MODEL_ID } from "@/lib/ai/models";
+import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 import {
   configureMonacoDefaults,
   getMonacoLanguage,
@@ -465,7 +465,7 @@ export default function BuilderWorkspace({
               id: `ast-${Date.now()}`,
               role: "assistant",
               content: text,
-              model_used: String(payload.modelUsed ?? HYBRID_MIX_MODEL_ID),
+              model_used: String(payload.modelUsed ?? GEMINI_DEFAULT_MODEL),
             },
           ]);
           setStreamedText("");
@@ -484,7 +484,7 @@ export default function BuilderWorkspace({
           body: JSON.stringify({
             conversationId,
             prompt: promptText,
-            model: HYBRID_MIX_MODEL_ID,
+            model: GEMINI_DEFAULT_MODEL,
             allowFailover: true,
             attachments: sentAttachments,
           }),

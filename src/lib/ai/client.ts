@@ -693,6 +693,7 @@ export async function runTextModel(opts: {
   previousInteractionId?: string | null;
   jsonSchema?: Record<string, unknown>;
   allowFailover?: boolean;
+  geminiOnly?: boolean;
   signal?: AbortSignal;
   skipAutoSpawn?: boolean;
 }): Promise<ModelTextResult> {
@@ -701,7 +702,8 @@ export async function runTextModel(opts: {
   );
   const candidates = buildFailoverCandidateList(
     opts.requestedModel,
-    opts.allowFailover ?? true
+    opts.allowFailover ?? true,
+    opts.geminiOnly ?? false
   );
   const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic" | "custom">();
   const failures: string[] = [];
@@ -789,8 +791,9 @@ export async function runTextModel(opts: {
       allowFailover: opts.allowFailover ?? true,
       failures,
       cloudHost: getCloudHostPlatform(),
+      geminiOnly: opts.geminiOnly ?? false,
     }),
-    initialProvider
+    opts.geminiOnly ? "gemini" : initialProvider
   );
 }
 
@@ -802,6 +805,7 @@ export async function* streamTextModel(opts: {
   attachments?: MultimodalAttachment[];
   previousInteractionId?: string | null;
   allowFailover?: boolean;
+  geminiOnly?: boolean;
   signal?: AbortSignal;
 }): AsyncGenerator<
   | { type: "delta"; text: string }
@@ -822,7 +826,8 @@ export async function* streamTextModel(opts: {
   );
   const candidates = buildFailoverCandidateList(
     opts.requestedModel,
-    opts.allowFailover ?? true
+    opts.allowFailover ?? true,
+    opts.geminiOnly ?? false
   );
   const exhaustedProviders = new Set<"gemini" | "openai" | "anthropic" | "custom">();
   const failures: string[] = [];
@@ -1103,7 +1108,8 @@ export async function* streamTextModel(opts: {
       allowFailover: opts.allowFailover ?? true,
       failures,
       cloudHost: getCloudHostPlatform(),
+      geminiOnly: opts.geminiOnly ?? false,
     }),
-    initialProvider
+    opts.geminiOnly ? "gemini" : initialProvider
   );
 }

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const env = getEnvHealth();
   const firebase = await checkFirebaseHealth();
-  const aiReady = env.geminiConfigured || env.openaiConfigured || env.anthropicConfigured;
+  const aiReady = env.geminiConfigured;
   const status =
     firebase.connected && env.firebaseClientConfigured && aiReady
       ? "ready"

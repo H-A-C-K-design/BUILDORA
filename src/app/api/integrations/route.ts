@@ -69,18 +69,6 @@ export async function GET() {
         record: byProvider.get("gemini") ?? null,
       },
       {
-        provider: "openai",
-        name: "OpenAI Models",
-        envConfigured: env.openaiConfigured,
-        record: byProvider.get("openai") ?? null,
-      },
-      {
-        provider: "anthropic",
-        name: "Anthropic Claude",
-        envConfigured: env.anthropicConfigured,
-        record: byProvider.get("anthropic") ?? null,
-      },
-      {
         provider: "github",
         name: "GitHub API",
         envConfigured: env.githubConfigured,

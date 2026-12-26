@@ -57,7 +57,7 @@ export function getEnvHealth(): EnvHealth {
       "FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY)"
     );
   }
-  if (!geminiConfigured && !openaiConfigured && !anthropicConfigured) {
+  if (!geminiConfigured) {
     missingRequired.push("GEMINI_API_KEY");
   }
 
