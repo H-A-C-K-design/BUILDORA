@@ -7,6 +7,8 @@ import { signOut } from "firebase/auth";
 import {
   Home,
   FolderKanban,
+  FolderOpen,
+  Library,
   PlusSquare,
   Sparkles,
   Code2,
@@ -42,7 +44,13 @@ import { FourPointStar } from "@/components/home/RevealPrimitives";
 
 interface DashboardShellProps {
   user: SessionUser;
-  projects: Array<{ id: string; name: string; status: string; framework: string }>;
+  projects: Array<{
+    id: string;
+    name: string;
+    status: string;
+    framework: string;
+    fileCount?: number;
+  }>;
   openAlertsCount: number;
   children: React.ReactNode;
 }
@@ -56,6 +64,7 @@ export default function DashboardShell({
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
+  const [libraryExpanded, setLibraryExpanded] = useState(true);
   const [toolsExpanded, setToolsExpanded] = useState(true);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     projects[0]?.id ?? ""
@@ -214,6 +223,8 @@ export default function DashboardShell({
     { label: "Settings", href: "/dashboard/settings", icon: Settings },
   ];
 
+  const totalFilesCount = projects.reduce((sum, p) => sum + (p.fileCount ?? 0), 0);
+
   const initials = user.fullName
     .split(" ")
     .map((p) => p[0])
@@ -305,6 +316,69 @@ export default function DashboardShell({
                 </Link>
               );
             })}
+
+            {/* Library Collapsible Section for Project Files */}
+            <div className="pt-4">
+              {!collapsed && (
+                <button
+                  type="button"
+                  onClick={() => setLibraryExpanded((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-semibold text-[#6B7280] hover:text-[#111827] cursor-pointer"
+                >
+                  <span>Library</span>
+                  {libraryExpanded ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+
+              {(libraryExpanded || collapsed) && (
+                <div className="mt-1 space-y-0.5">
+                  <Link
+                    href="/dashboard/library"
+                    title={collapsed ? `Library (${totalFilesCount})` : undefined}
+                    className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-all ${
+                      pathname === "/dashboard/library"
+                        ? "bg-white text-[#111827] font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.06)] border border-[#E5E7EB]/80"
+                        : "text-[#4B5563] hover:bg-white/70 hover:text-[#111827] font-medium"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Library
+                        className={`w-4 h-4 shrink-0 ${
+                          pathname === "/dashboard/library" ? "text-[#111827]" : "text-[#6B7280]"
+                        }`}
+                      />
+                      {!collapsed && <span className="truncate">All Files</span>}
+                    </span>
+                    {!collapsed && (
+                      <span className="px-1.5 py-0.5 min-w-[20px] text-center rounded-full text-[10px] font-semibold bg-[#111827] text-white">
+                        {totalFilesCount}
+                      </span>
+                    )}
+                  </Link>
+
+                  {!collapsed &&
+                    projects.slice(0, 4).map((p) => (
+                      <Link
+                        key={p.id}
+                        href={`/dashboard/library?project=${p.id}`}
+                        className="flex items-center justify-between gap-2 pl-6 pr-3 py-1.5 rounded-xl text-[12px] text-[#4B5563] hover:bg-white/70 hover:text-[#111827] font-medium transition-all"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[#6B7280]" />
+                          <span className="truncate">{p.name}</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-[#6B7280] shrink-0">
+                          {p.fileCount ?? 0}
+                        </span>
+                      </Link>
+                    ))}
+                </div>
+              )}
+            </div>
 
             {/* AI Tools Collapsible Group */}
             <div className="pt-4">

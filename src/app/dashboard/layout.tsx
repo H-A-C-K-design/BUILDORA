@@ -121,6 +121,7 @@ export default async function DashboardLayout({
         name: p.name,
         status: p.status,
         framework: p.framework,
+        fileCount: p.file_count ?? 0,
       }))}
       openAlertsCount={openAlertsCount}
     >

@@ -236,6 +236,19 @@ export async function listProjectFiles(
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
+export async function listUserProjectFiles(
+  userId: string
+): Promise<FirestoreProjectFile[]> {
+  const db = getAdminDb();
+  const snap = await db
+    .collection("project_files")
+    .where("user_id", "==", userId)
+    .get();
+  return snap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreProjectFile, "id">) }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
 export async function upsertProjectFile(opts: {
   projectId: string;
   userId: string;

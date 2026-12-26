@@ -3,38 +3,20 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Key,
-  Server,
-  Cpu,
   Download,
   Copy,
   Check,
   Trash2,
-  Power,
   RefreshCw,
   ShieldCheck,
   AlertCircle,
   Terminal,
   Plus,
-  Globe,
 } from "lucide-react";
 
 interface GatewayDiagnostics {
   serverless: boolean;
-  cloudHost: string | null;
-  gpuPort: number;
-  gpuReachable: boolean;
-  gpuModels: string[];
-  gpuTrainingBusy: boolean;
-  gpuTrainingPid: number | null;
-  gatewayPort: number;
-  gatewayReachable: boolean;
-  gatewayEngine: "nginx" | "buildora-node-proxy" | "remote-tunnel" | "offline";
-  nginxBinaryPath: string | null;
-  nginxConfigExists: boolean;
-  remoteTunnelConfigured: boolean;
   remoteTunnelUrl: string | null;
-  remoteTunnelError: string | null;
-  cloudflaredAvailable: boolean;
   localTunnelUrl: string | null;
 }
 
@@ -53,14 +35,9 @@ interface PartnerCredential {
 }
 
 export default function ApiGatewayPage() {
-  const [diag, setDiag] = useState<GatewayDiagnostics | null>(null);
   const [keys, setKeys] = useState<PartnerCredential[]>([]);
   const [gatewayPublicUrl, setGatewayPublicUrl] = useState("http://localhost:8088/v1");
-  const [selectedModel, setSelectedModel] = useState("buildora-web-1.5b-local");
-  const [tunnelUrlInput, setTunnelUrlInput] = useState("");
-  const [tunnelKeyInput, setTunnelKeyInput] = useState("");
-  const [cfTokenInput, setCfTokenInput] = useState("");
-  const [cfPublicUrlInput, setCfPublicUrlInput] = useState("");
+  const selectedModel = "buildora-web-1.5b-local";
 
   const [label, setLabel] = useState("");
   const [partnerName, setPartnerName] = useState("");
@@ -87,10 +64,6 @@ export default function ApiGatewayPage() {
       if (gwRes.ok) {
         const gwJson = await gwRes.json();
         const nextDiag = (gwJson.diagnostics ?? null) as GatewayDiagnostics | null;
-        setDiag(nextDiag);
-        if (nextDiag?.remoteTunnelUrl) {
-          setTunnelUrlInput((prev) => prev || nextDiag.remoteTunnelUrl!.replace(/\/v1\/?$/, ""));
-        }
         const preferredBaseUrl =
           nextDiag?.remoteTunnelUrl ||
           (nextDiag?.localTunnelUrl ? `${nextDiag.localTunnelUrl}/v1` : null) ||
@@ -126,69 +99,6 @@ export default function ApiGatewayPage() {
     await navigator.clipboard.writeText(text).catch(() => {});
     setCopiedId(id);
     setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
-  };
-
-  const runGatewayAction = async (
-    action:
-      | "start-gateway"
-      | "stop-gateway"
-      | "start-gpu"
-      | "start-all"
-      | "save-tunnel"
-      | "clear-tunnel"
-      | "start-tunnel"
-      | "stop-tunnel"
-  ) => {
-    setBusyAction(action);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/gateway/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action,
-          model: selectedModel,
-          ...(action === "save-tunnel"
-            ? { tunnelUrl: tunnelUrlInput.trim(), tunnelApiKey: tunnelKeyInput.trim() || undefined }
-            : action === "start-tunnel" && cfTokenInput.trim()
-            ? {
-                cloudflareToken: cfTokenInput.trim(),
-                cloudflarePublicUrl: cfPublicUrlInput.trim() || undefined,
-              }
-            : {}),
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || "Gateway action failed.");
-        return;
-      }
-      if (json.results?.gpuError) {
-        setError(String(json.results.gpuError));
-      } else if (action === "save-tunnel") {
-        setTunnelKeyInput("");
-        const reachable = Boolean(json.diagnostics?.gpuReachable);
-        setNotice(
-          reachable
-            ? "Connected to your remote GPU tunnel cleanly!"
-            : `Saved remote tunnel URL (${json.diagnostics?.remoteTunnelError || "waiting for PC gateway online"}).`
-        );
-      } else if (action === "clear-tunnel") {
-        setTunnelUrlInput("");
-        setNotice("Cleared saved remote GPU tunnel.");
-      } else {
-        setNotice(`Executed ${action} cleanly.`);
-      }
-      setDiag(json.diagnostics ?? null);
-      if (json.diagnostics?.remoteTunnelUrl) {
-        setGatewayPublicUrl(json.diagnostics.remoteTunnelUrl);
-      } else if (json.diagnostics?.localTunnelUrl) {
-        setGatewayPublicUrl(`${json.diagnostics.localTunnelUrl}/v1`);
-      }
-    } finally {
-      setBusyAction(null);
-    }
   };
 
   const handleCreateKey = async (e: React.FormEvent) => {
@@ -378,235 +288,6 @@ const res = await client.chat.completions.create({
           <span>{error}</span>
         </div>
       )}
-
-      {/* Server & Runtime Health Row */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-3xl bg-white border border-[#E5E7EB] p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-[#111827]" />
-              <h2 className="text-sm font-semibold text-[#111827]">
-                GPU Inference Upstream (:{diag?.gpuPort ?? 8090})
-              </h2>
-            </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
-                diag?.gpuTrainingBusy
-                  ? "bg-amber-100 text-amber-800"
-                  : diag?.gpuReachable
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-[#F3F4F6] text-[#6B7280]"
-              }`}
-            >
-              {diag?.gpuTrainingBusy
-                ? `Training Busy (PID ${diag.gpuTrainingPid})`
-                : diag?.gpuReachable
-                ? "GPU Online"
-                : "Standby / Offline"}
-            </span>
-          </div>
-
-          <p className="text-xs text-[#4B5563]">
-            Active Models:{" "}
-            <span className="font-mono text-[#111827]">
-              {diag?.gpuModels?.length ? diag.gpuModels.join(", ") : "None loaded yet"}
-            </span>
-          </p>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
-              className="rounded-xl border border-[#E5E7EB] bg-[#FAFAFB] px-3 py-2 text-xs font-mono text-[#111827]"
-              aria-label="Default GPU Model"
-            >
-              <option value="buildora-web-1.5b-local">buildora-web-1.5b-local</option>
-              <option value="qwen2.5-coder-7b-local">qwen2.5-coder-7b-local</option>
-            </select>
-            <button
-              type="button"
-              disabled={busyAction !== null || diag?.serverless}
-              onClick={() => void runGatewayAction("start-gpu")}
-              className="rounded-xl bg-[#111827] hover:bg-[#1F2937] disabled:opacity-40 text-white px-4 py-2 text-xs font-medium cursor-pointer inline-flex items-center gap-1.5"
-            >
-              <Power className="w-3.5 h-3.5" />
-              {busyAction === "start-gpu"
-                ? "Starting GPU..."
-                : diag?.serverless
-                ? "Local Spawn Unavailable on Cloud"
-                : "Start GPU Model"}
-            </button>
-          </div>
-          {diag?.serverless && (
-            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-              Running on <strong>{diag.cloudHost ?? "Cloud"}</strong> (no local GPU disk/GGUF files here). Start your GPU + proxy on your PC (<code className="font-mono">npm run gateway:all</code>) and link an HTTPS tunnel on the right to route requests from {diag.cloudHost ?? "cloud"} to your PC GPU.
-            </p>
-          )}
-        </div>
-
-        <div className="rounded-3xl bg-white border border-[#E5E7EB] p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Server className="w-4 h-4 text-[#111827]" />
-              <h2 className="text-sm font-semibold text-[#111827]">
-                {diag?.serverless
-                  ? `Remote GPU Tunnel (${diag.cloudHost ?? "Cloud"} -> PC)`
-                  : `NGINX / Reverse-Proxy Gateway (:${diag?.gatewayPort ?? 8088})`}
-              </h2>
-            </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
-                diag?.gatewayReachable
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-[#F3F4F6] text-[#6B7280]"
-              }`}
-            >
-              {diag?.gatewayReachable ? `Active (${diag.gatewayEngine})` : "Offline"}
-            </span>
-          </div>
-
-          {diag?.serverless ? (
-            <div className="space-y-2.5">
-              <div className="text-[11px] text-[#4B5563] space-y-1 bg-[#FAFAFB] border border-[#E5E7EB] rounded-xl p-2.5">
-                <p className="font-medium text-[#111827] flex items-center gap-1.5">
-                  <Globe className="w-3.5 h-3.5" />
-                  Run on your Windows GPU PC, then paste the HTTPS URL below:
-                </p>
-                <p className="font-mono text-[10px] text-[#374151]">
-                  1) npm run gateway:all &nbsp; 2) cloudflared tunnel --url http://localhost:8088
-                </p>
-              </div>
-              <div className="space-y-2">
-                <input
-                  type="url"
-                  value={tunnelUrlInput}
-                  onChange={(e) => setTunnelUrlInput(e.target.value)}
-                  placeholder="https://your-tunnel-url.trycloudflare.com"
-                  className="w-full rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs font-mono"
-                />
-                <input
-                  type="password"
-                  value={tunnelKeyInput}
-                  onChange={(e) => setTunnelKeyInput(e.target.value)}
-                  placeholder="Optional partner API key if tunneling port 8088"
-                  className="w-full rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs font-mono"
-                />
-              </div>
-              {diag.remoteTunnelError && (
-                <p className="text-[11px] text-rose-700">{diag.remoteTunnelError}</p>
-              )}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busyAction !== null || !tunnelUrlInput.trim()}
-                  onClick={() => void runGatewayAction("save-tunnel")}
-                  className="rounded-xl bg-[#0D343E] hover:bg-[#111827] disabled:opacity-40 text-white px-4 py-2 text-xs font-medium cursor-pointer"
-                >
-                  {busyAction === "save-tunnel" ? "Connecting..." : "Save & Connect Tunnel"}
-                </button>
-                {diag.remoteTunnelConfigured && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void runGatewayAction("clear-tunnel")}
-                    className="rounded-xl border border-[#E5E7EB] bg-white hover:bg-rose-50 hover:text-rose-700 px-3 py-2 text-xs font-medium cursor-pointer"
-                  >
-                    Disconnect Tunnel
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="text-[11px] text-[#4B5563] space-y-1">
-                <p>
-                  NGINX config:{" "}
-                  <code className="font-mono text-[#111827]">nginx/buildora-gpu.conf</code> &amp;{" "}
-                  <code className="font-mono text-[#111827]">nginx/docker-compose.yml</code>
-                </p>
-                {diag?.nginxBinaryPath && (
-                  <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
-                    Native Windows <code className="font-mono">nginx.exe</code> detected at{" "}
-                    <code className="font-mono">{diag.nginxBinaryPath.slice(0, 65)}...</code>. If Windows Smart App Control blocks unsigned Win32 <code className="font-mono">nginx.exe</code>, click Start GPU + Proxy Gateway below (signed Node.js proxy with identical routes) or run <code className="font-mono">docker compose -f nginx/docker-compose.yml up -d</code>.
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => void runGatewayAction("start-all")}
-                  className="rounded-xl bg-[#0D343E] hover:bg-[#111827] disabled:opacity-40 text-white px-4 py-2 text-xs font-medium cursor-pointer"
-                >
-                  {busyAction === "start-all" ? "Starting..." : "Start GPU + Proxy Gateway"}
-                </button>
-                {diag?.cloudflaredAvailable && !diag?.localTunnelUrl && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void runGatewayAction("start-tunnel")}
-                    className="rounded-xl bg-[#111827] hover:bg-[#1F2937] disabled:opacity-40 text-white px-4 py-2 text-xs font-medium cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    <Globe className="w-3.5 h-3.5" />
-                    {busyAction === "start-tunnel"
-                      ? "Exposing HTTPS Tunnel..."
-                      : "Expose Public HTTPS Tunnel & Link Render"}
-                  </button>
-                )}
-                {diag?.localTunnelUrl && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void runGatewayAction("stop-tunnel")}
-                    className="rounded-xl border border-[#E5E7EB] bg-white hover:bg-rose-50 hover:text-rose-700 px-3 py-2 text-xs font-medium cursor-pointer"
-                  >
-                    Stop Public Tunnel
-                  </button>
-                )}
-                {diag?.gatewayReachable && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void runGatewayAction("stop-gateway")}
-                    className="rounded-xl border border-[#E5E7EB] bg-white hover:bg-rose-50 hover:text-rose-700 px-3 py-2 text-xs font-medium cursor-pointer"
-                  >
-                    Stop Proxy
-                  </button>
-                )}
-              </div>
-              {diag?.cloudflaredAvailable && !diag?.localTunnelUrl && (
-                <div className="space-y-2 rounded-xl bg-[#FAFAFB] border border-[#E5E7EB] p-2.5">
-                  <p className="text-[11px] font-medium text-[#111827]">
-                    Optional Named Cloudflare Tunnel (leave blank for instant quick HTTPS URL)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="password"
-                      value={cfTokenInput}
-                      onChange={(e) => setCfTokenInput(e.target.value)}
-                      placeholder="Named Tunnel Connector Token (eyJ...)"
-                      className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-mono"
-                    />
-                    <input
-                      type="url"
-                      value={cfPublicUrlInput}
-                      onChange={(e) => setCfPublicUrlInput(e.target.value)}
-                      placeholder="Public route (e.g. https://gpu.yourdomain.com)"
-                      className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-mono"
-                    />
-                  </div>
-                </div>
-              )}
-              {diag?.localTunnelUrl && (
-                <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 font-mono break-all">
-                  Live Public HTTPS Gateway URL (auto-linked to Render): {diag.localTunnelUrl}/v1
-                </p>
-              )}
-            </>
-          )}
-        </div>
-      </div>
 
       {/* Issue Partner API Credentials */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
