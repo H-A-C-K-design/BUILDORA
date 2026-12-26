@@ -7,18 +7,20 @@ import {
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import { nowIso } from "@/lib/db/firestore-store";
 import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { checkRateLimit, rateLimitHeaders } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
-const updateProfileSchema = z.object({
-  fullName: z.string().trim().min(2).max(80).optional(),
-  company: z.string().trim().max(80).optional(),
-  bio: z.string().trim().max(500).optional(),
-  preferredModel: z.string().trim().max(60).optional(),
-  currentPassword: z.string().min(1).max(128).optional(),
-  newPassword: z.string().min(8).max(128).optional(),
-});
+const updateProfileSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(80).optional(),
+    company: z.string().trim().max(80).optional(),
+    bio: z.string().trim().max(500).optional(),
+    preferredModel: z.string().trim().max(60).optional(),
+    currentPassword: z.string().min(1).max(128).optional(),
+    newPassword: z.string().min(8).max(128).optional(),
+  })
+  .strict();
 
 async function verifyFirebaseEmailPassword(email: string, password: string): Promise<string | null> {
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim();
@@ -70,8 +72,9 @@ export async function PATCH(req: Request) {
   try {
     const user = await requireAuthenticatedUser();
     const rl = checkRateLimit({ key: `account_patch:${user.id}`, limit: 15, windowMs: 300_000 });
+    const rlHeaders = rateLimitHeaders(rl);
     if (!rl.allowed) {
-      return jsonError("Too many account updates. Please try again later.", 429);
+      return jsonError("Too many account updates. Please try again later.", 429, undefined, rlHeaders);
     }
 
     const body = updateProfileSchema.parse(await req.json());

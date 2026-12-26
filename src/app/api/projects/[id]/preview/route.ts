@@ -42,7 +42,7 @@ export async function GET(
         "X-Frame-Options": "SAMEORIGIN",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-modals;",
+        "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-modals; frame-ancestors 'self';",
       },
     });
   } catch (err) {

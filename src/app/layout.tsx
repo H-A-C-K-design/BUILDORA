@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import {
   Michroma,
   Barlow_Condensed,
@@ -42,14 +43,16 @@ export const metadata: Metadata = {
     "Crafting intelligent full-stack web applications beyond ordinary. AI website builder, live sandboxed preview, Monaco code workspace, PostgreSQL management, and automated security auditing.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html
       lang="en"
+      data-csp-nonce={nonce ? "active" : undefined}
       className={`${michroma.variable} ${barlowCondensed.variable} ${plusJakarta.variable} ${jetbrainsMono.variable}`}
     >
       <body className="bg-[#EFECE6] text-[#141414] antialiased selection:bg-[#6F0D10] selection:text-[#EFECE6]">

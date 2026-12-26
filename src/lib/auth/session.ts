@@ -54,7 +54,7 @@ export async function setSessionCookie(sessionCookie: string): Promise<void> {
   const store = await cookies();
   store.set(SESSION_COOKIE_NAME, sessionCookie, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "strict",
     secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: Math.floor(SESSION_DURATION_MS / 1000),
@@ -63,7 +63,13 @@ export async function setSessionCookie(sessionCookie: string): Promise<void> {
 
 export async function clearSessionCookie(): Promise<void> {
   const store = await cookies();
-  store.delete(SESSION_COOKIE_NAME);
+  store.set(SESSION_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
 }
 
 export async function getCurrentUser(): Promise<SessionUser | null> {

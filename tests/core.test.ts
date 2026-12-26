@@ -49,7 +49,13 @@ import {
   assertSafeExternalHttpUrl,
   assertSafeExternalPgUrl,
 } from "../src/lib/security/network.ts";
-import { checkRateLimit } from "../src/lib/security/rate-limit.ts";
+import {
+  checkAccountLockout,
+  checkRateLimit,
+  clearFailedLoginAttempts,
+  rateLimitHeaders,
+  recordFailedLoginAttempt,
+} from "../src/lib/security/rate-limit.ts";
 
 test("Model router resolves Gemini 4, OpenAI, and Anthropic Claude models", () => {
   assert.deepEqual(normalizeModelId("gemini-4-hydrogen"), {
@@ -646,4 +652,29 @@ test("Credit quota limits users to 8 credits and resets automatically after 8 ho
   assert.equal(afterReset.creditsRemaining, 8);
   assert.equal(afterReset.nextResetAt, null);
   assert.equal(afterReset.changed, true);
+});
+
+test("Rate limit headers include standard X-RateLimit-* and Retry-After plus account lockout", () => {
+  const key = `test-headers-${Date.now()}`;
+  const first = checkRateLimit({ key, limit: 1, windowMs: 60_000 });
+  assert.equal(first.allowed, true);
+  const okHeaders = rateLimitHeaders(first);
+  assert.equal(okHeaders["X-RateLimit-Limit"], "1");
+  assert.equal(okHeaders["X-RateLimit-Remaining"], "0");
+  assert.equal(Boolean(okHeaders["X-RateLimit-Reset"]), true);
+  assert.equal(okHeaders["Retry-After"], undefined);
+
+  const blocked = checkRateLimit({ key, limit: 1, windowMs: 60_000 });
+  assert.equal(blocked.allowed, false);
+  const blockedHeaders = rateLimitHeaders(blocked);
+  assert.equal(Number(blockedHeaders["Retry-After"]) >= 1, true);
+
+  const email = `lockout-test-${Date.now()}@example.com`;
+  clearFailedLoginAttempts(email);
+  for (let i = 0; i < 10; i += 1) {
+    recordFailedLoginAttempt(email);
+  }
+  assert.equal(checkAccountLockout(email).allowed, false);
+  clearFailedLoginAttempts(email);
+  assert.equal(checkAccountLockout(email).allowed, true);
 });

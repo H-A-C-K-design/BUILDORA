@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { handleApiError, jsonOk } from "@/lib/api/responses";
+import {
+  getFirebaseErrorCode,
+  handleApiError,
+  jsonError,
+  jsonOk,
+} from "@/lib/api/responses";
 import { createSessionCookieFromIdToken, setSessionCookie } from "@/lib/auth/session";
 import { getAdminDb } from "@/lib/firebase/admin";
 import {
@@ -8,30 +13,50 @@ import {
   nowIso,
 } from "@/lib/db/firestore-store";
 import { encryptSecret } from "@/lib/crypto";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkRateLimit, getClientIp, rateLimitHeaders } from "@/lib/security/rate-limit";
 
-const sessionSchema = z.object({
-  idToken: z.string().min(20, "Valid Firebase ID token is required"),
-  fullName: z.string().trim().max(80).optional(),
-  company: z.string().trim().max(80).optional(),
-  githubAccessToken: z.string().trim().min(8).optional(),
-});
+const sessionSchema = z
+  .object({
+    idToken: z.string().trim().min(20, "Valid Firebase ID token is required").max(8192),
+    fullName: z.string().trim().max(80).optional(),
+    company: z.string().trim().max(80).optional(),
+    githubAccessToken: z.string().trim().min(8).max(512).optional(),
+  })
+  .strict();
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit({
+    key: `auth_session:${getClientIp(req)}`,
+    limit: 20,
+    windowMs: 60_000,
+  });
+  const rlHeaders = rateLimitHeaders(rl);
+  if (!rl.allowed) {
+    return jsonError(
+      "Too many authentication requests. Please wait and try again.",
+      429,
+      undefined,
+      rlHeaders
+    );
+  }
+
   try {
-    const rl = checkRateLimit({
-      key: `auth_session:${getClientIp(req)}`,
-      limit: 20,
-      windowMs: 60_000,
-    });
-    if (!rl.allowed) {
-      return new Response(
-        JSON.stringify({ error: "Too many authentication requests. Please wait and try again." }),
-        { status: 429, headers: { "Content-Type": "application/json" } }
+    const body = sessionSchema.parse(await req.json());
+    let verified: Awaited<ReturnType<typeof createSessionCookieFromIdToken>>;
+    try {
+      verified = await createSessionCookieFromIdToken(body.idToken);
+    } catch (verifyErr) {
+      console.warn(
+        "[buildora:auth] Session token verification failed:",
+        getFirebaseErrorCode(verifyErr) ?? "invalid_token"
+      );
+      return jsonError(
+        "Invalid or expired authentication token.",
+        401,
+        undefined,
+        rlHeaders
       );
     }
-    const body = sessionSchema.parse(await req.json());
-    const verified = await createSessionCookieFromIdToken(body.idToken);
 
     await ensureUserDocuments({
       uid: verified.uid,
@@ -73,14 +98,18 @@ export async function POST(req: Request) {
 
     await setSessionCookie(verified.sessionCookie);
 
-    return jsonOk({
-      authenticated: true,
-      user: {
-        id: verified.uid,
-        email: verified.email,
-        fullName: body.fullName || verified.name || verified.email.split("@")[0],
+    return jsonOk(
+      {
+        authenticated: true,
+        user: {
+          id: verified.uid,
+          email: verified.email,
+          fullName: body.fullName || verified.name || verified.email.split("@")[0],
+        },
       },
-    });
+      200,
+      rlHeaders
+    );
   } catch (err) {
     return handleApiError(err);
   }
