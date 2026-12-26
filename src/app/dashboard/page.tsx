@@ -228,19 +228,23 @@ export default function DashboardOverviewPage() {
         {/* Hero Welcome Studio Box */}
         <Reveal variant="blur-focus" delayMs={40} durationMs={650} immediate={revealReady}>
           <section className="rounded-3xl bg-white border border-[#E5E7EB] p-5 sm:p-6 md:p-10 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between md:min-h-[540px] relative overflow-hidden">
-            {/* Subtle Petrol-Teal & Crimson Halo Behind Brand Logo */}
+            {/* Radiant Blue Halo Behind Brand Logo */}
             <div
-              className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 w-56 h-36 rounded-full opacity-35 blur-2xl"
+              className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 w-64 h-40 rounded-full opacity-60 blur-2xl"
               style={{
                 background:
-                  "radial-gradient(circle, rgba(13,52,62,0.45) 0%, rgba(111,13,16,0.32) 55%, rgba(255,255,255,0) 100%)",
+                  "radial-gradient(circle, rgba(14,165,233,0.6) 0%, rgba(37,99,235,0.42) 48%, rgba(255,255,255,0) 100%)",
               }}
             />
 
             <div className="relative z-10 text-center max-w-2xl mx-auto pt-4 space-y-6">
               <Reveal variant="scale-in" delayMs={100} durationMs={520} immediate={revealReady}>
-                <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-[#EFECE6]/90 border border-[#0D343E]/15 shadow-sm mx-auto">
-                  <BuildoraLogo size={46} priority />
+                <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-[#EFECE6]/95 border border-sky-400/60 buildora-logo-glow-blue mx-auto">
+                  <BuildoraLogo
+                    size={46}
+                    priority
+                    className="drop-shadow-[0_0_8px_rgba(14,165,233,0.65)]"
+                  />
                 </div>
               </Reveal>
 
