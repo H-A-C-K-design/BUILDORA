@@ -355,6 +355,7 @@ interface CountUpMetricProps {
   suffix?: string;
   placeholder?: string;
   showPlaceholder?: boolean;
+  locale?: boolean;
 }
 
 /**
@@ -365,6 +366,7 @@ export function CountUpMetric({
   suffix = "+",
   placeholder = "—",
   showPlaceholder = false,
+  locale = false,
 }: CountUpMetricProps) {
   const { ref, inView } = useInView({ threshold: 0.2 });
   const [display, setDisplay] = useState(0);
@@ -391,10 +393,11 @@ export function CountUpMetric({
   }, [inView, value, showPlaceholder]);
 
   const shownValue = value === 0 ? 0 : display;
+  const formatted = locale ? shownValue.toLocaleString() : String(shownValue);
 
   return (
     <span ref={ref}>
-      {showPlaceholder ? placeholder : `${shownValue}${value > 0 ? suffix : ""}`}
+      {showPlaceholder ? placeholder : `${formatted}${value > 0 ? suffix : ""}`}
     </span>
   );
 }

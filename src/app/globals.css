@@ -185,13 +185,62 @@
   animation: welcomeProgressFill 5.97s linear forwards;
 }
 
+/* Dashboard entrance reveal choreography (runs on load & right after intro video) */
+@keyframes dashboardSidebarIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-22px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dashboardTopbarIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dashboardMainReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dashboard-reveal-sidebar {
+  animation: dashboardSidebarIn 0.58s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dashboard-reveal-topbar {
+  animation: dashboardTopbarIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.dashboard-reveal-main {
+  animation: dashboardMainReveal 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-orbital-trace,
   .animate-star-bloom,
   .animate-float-gentle,
   .welcome-intro-subtitle-wrap,
   .welcome-intro-subtitle,
-  .welcome-intro-progress {
+  .welcome-intro-progress,
+  .dashboard-reveal-sidebar,
+  .dashboard-reveal-topbar,
+  .dashboard-reveal-main {
     animation: none !important;
     stroke-dashoffset: 0 !important;
     opacity: 1 !important;

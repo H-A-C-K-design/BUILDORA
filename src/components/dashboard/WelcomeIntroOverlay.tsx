@@ -14,7 +14,15 @@ export function markWelcomeIntroPending(): void {
   }
 }
 
-export default function WelcomeIntroOverlay() {
+interface WelcomeIntroOverlayProps {
+  onIntroStateChange?: (active: boolean) => void;
+  onRevealStart?: () => void;
+}
+
+export default function WelcomeIntroOverlay({
+  onIntroStateChange,
+  onRevealStart,
+}: WelcomeIntroOverlayProps) {
   const [phase, setPhase] = useState<"hidden" | "playing" | "leaving">("hidden");
   const finishedRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -28,11 +36,13 @@ export default function WelcomeIntroOverlay() {
       window.clearTimeout(safetyTimerRef.current);
       safetyTimerRef.current = null;
     }
+    onIntroStateChange?.(false);
+    onRevealStart?.();
     setPhase("leaving");
     hideTimerRef.current = window.setTimeout(() => {
       setPhase("hidden");
     }, 650);
-  }, []);
+  }, [onIntroStateChange, onRevealStart]);
 
   useEffect(() => {
     let shouldPlay = false;
@@ -47,6 +57,7 @@ export default function WelcomeIntroOverlay() {
     if (!shouldPlay) return;
 
     finishedRef.current = false;
+    onIntroStateChange?.(true);
     const raf = window.requestAnimationFrame(() => {
       setPhase("playing");
     });
@@ -64,7 +75,7 @@ export default function WelcomeIntroOverlay() {
         window.clearTimeout(hideTimerRef.current);
       }
     };
-  }, [finishIntro]);
+  }, [finishIntro, onIntroStateChange]);
 
   useEffect(() => {
     if (phase !== "playing" || !videoRef.current) return;

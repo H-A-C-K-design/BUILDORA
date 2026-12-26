@@ -20,7 +20,13 @@ import {
   Code2,
 } from "lucide-react";
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
-import { FourPointStar } from "@/components/home/RevealPrimitives";
+import {
+  CountUpMetric,
+  FourPointStar,
+  Reveal,
+  type RevealVariant,
+} from "@/components/home/RevealPrimitives";
+import { useDashboardReveal } from "@/components/dashboard/DashboardRevealContext";
 
 interface OverviewData {
   user: { fullName: string; email: string; creditsRemaining: number };
@@ -85,6 +91,7 @@ interface LocalhostSummary {
 
 export default function DashboardOverviewPage() {
   const router = useRouter();
+  const { revealReady, revealCycle } = useDashboardReveal();
   const [data, setData] = useState<OverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [localhostMap, setLocalhostMap] = useState<Map<string, LocalhostSummary>>(new Map());
@@ -193,214 +200,261 @@ export default function DashboardOverviewPage() {
   );
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+    <div key={revealCycle} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
       {/* MAIN STUDIO CANVAS (MATCHING REFERENCE CENTER GREETING + CARDS + PROMPT BAR) */}
       <div className="xl:col-span-8 space-y-5">
         {!aiReady && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 text-xs text-amber-900">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">Gemini API Key Needed</p>
-                <p className="opacity-85">
-                  Configure your Google Gemini API key in Integrations to run website builds.
-                </p>
+          <Reveal variant="drop-bounce" delayMs={60} durationMs={520} immediate={revealReady}>
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-xs text-amber-900">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Gemini API Key Needed</p>
+                  <p className="opacity-85">
+                    Configure your Google Gemini API key in Integrations to run website builds.
+                  </p>
+                </div>
               </div>
+              <Link
+                href="/dashboard/integrations"
+                className="shrink-0 rounded-full bg-[#111827] text-white px-4 py-2 text-[11px] font-medium"
+              >
+                Configure Integrations
+              </Link>
             </div>
-            <Link
-              href="/dashboard/integrations"
-              className="shrink-0 rounded-full bg-[#111827] text-white px-4 py-2 text-[11px] font-medium"
-            >
-              Configure Integrations
-            </Link>
-          </div>
+          </Reveal>
         )}
 
         {/* Hero Welcome Studio Box */}
-        <section className="rounded-3xl bg-white border border-[#E5E7EB] p-6 md:p-10 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between min-h-[540px] relative overflow-hidden">
-          {/* Subtle Warm Radial Halo Behind Center Star (Reference Inspiration) */}
-          <div
-            className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 w-56 h-36 rounded-full opacity-45 blur-2xl"
-            style={{
-              background:
-                "radial-gradient(circle, rgba(251,146,60,0.42) 0%, rgba(167,139,250,0.35) 55%, rgba(255,255,255,0) 100%)",
-            }}
-          />
+        <Reveal variant="blur-focus" delayMs={40} durationMs={650} immediate={revealReady}>
+          <section className="rounded-3xl bg-white border border-[#E5E7EB] p-6 md:p-10 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between min-h-[540px] relative overflow-hidden">
+            {/* Subtle Warm Radial Halo Behind Center Star (Reference Inspiration) */}
+            <div
+              className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 w-56 h-36 rounded-full opacity-45 blur-2xl"
+              style={{
+                background:
+                  "radial-gradient(circle, rgba(251,146,60,0.42) 0%, rgba(167,139,250,0.35) 55%, rgba(255,255,255,0) 100%)",
+              }}
+            />
 
-          <div className="relative z-10 text-center max-w-2xl mx-auto pt-4 space-y-6">
-            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-100/80 via-rose-100/70 to-indigo-100/80 border border-white shadow-sm mx-auto">
-              <FourPointStar className="w-7 h-7" color="#9A3412" />
-            </div>
-
-            <div>
-              <h1 className="font-display text-3xl sm:text-4xl md:text-5xl font-bold tracking-[0.04em] uppercase text-[#111827]">
-                WELCOME IN BUILDORA
-              </h1>
-              <p className="text-sm text-[#6B7280] mt-2">
-                Welcome back, {firstName}. How can I help you build and run your application today?
-              </p>
-            </div>
-
-            {/* 3 Reference Quick-Action Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-left pt-2">
-              <button
-                type="button"
-                onClick={() =>
-                  setQuickPrompt(
-                    "Build a modern SaaS analytics dashboard with user authentication, interactive charts, and real-time filters."
-                  )
-                }
-                className="rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] hover:border-[#D1D5DB] p-4 transition-all hover:shadow-md cursor-pointer space-y-2"
-              >
-                <div className="w-8 h-8 rounded-xl bg-amber-100/80 text-amber-700 flex items-center justify-center">
-                  <Sparkles className="w-4 h-4" />
+            <div className="relative z-10 text-center max-w-2xl mx-auto pt-4 space-y-6">
+              <Reveal variant="scale-in" delayMs={100} durationMs={520} immediate={revealReady}>
+                <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-100/80 via-rose-100/70 to-indigo-100/80 border border-white shadow-sm mx-auto">
+                  <FourPointStar className="w-7 h-7" color="#9A3412" animated />
                 </div>
-                <p className="text-xs font-semibold text-[#111827]">Generate web app</p>
-                <p className="text-[11px] text-[#6B7280] leading-relaxed">
-                  Create full-stack UI, APIs &amp; database schemas from prompts
-                </p>
-              </button>
+              </Reveal>
 
-              <Link
-                href="/dashboard/localhost"
-                className="rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] hover:border-[#D1D5DB] p-4 transition-all hover:shadow-md space-y-2 block"
-              >
-                <div className="w-8 h-8 rounded-xl bg-emerald-100/80 text-emerald-700 flex items-center justify-center">
-                  <Globe className="w-4 h-4" />
-                </div>
-                <p className="text-xs font-semibold text-[#111827]">Run on localhost</p>
-                <p className="text-[11px] text-[#6B7280] leading-relaxed">
-                  Write generated files to disk &amp; serve live on local ports
-                </p>
-              </Link>
+              <div>
+                <Reveal variant="curtain-up" delayMs={160} durationMs={650} immediate={revealReady}>
+                  <h1 className="font-display text-3xl sm:text-4xl md:text-5xl font-bold tracking-[0.04em] uppercase text-[#111827]">
+                    WELCOME IN BUILDORA
+                  </h1>
+                </Reveal>
+                <Reveal variant="line-expand" delayMs={260} durationMs={560} immediate={revealReady}>
+                  <div className="h-[2px] w-24 mx-auto mt-3 rounded-full bg-gradient-to-r from-[#0D343E] via-[#6F0D10] to-amber-500 opacity-75" />
+                </Reveal>
+                <Reveal variant="fade-rise" delayMs={240} durationMs={540} immediate={revealReady}>
+                  <p className="text-sm text-[#6B7280] mt-3">
+                    Welcome back, {firstName}. How can I help you build and run your application today?
+                  </p>
+                </Reveal>
+              </div>
 
-              <Link
-                href="/dashboard/security"
-                className="rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] hover:border-[#D1D5DB] p-4 transition-all hover:shadow-md space-y-2 block"
-              >
-                <div className="w-8 h-8 rounded-xl bg-indigo-100/80 text-indigo-700 flex items-center justify-center">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <p className="text-xs font-semibold text-[#111827]">Security &amp; code scan</p>
-                <p className="text-[11px] text-[#6B7280] leading-relaxed">
-                  Inspect vulnerabilities, secrets &amp; audit built codebases
-                </p>
-              </Link>
-            </div>
-          </div>
+              {/* 3 Reference Quick-Action Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-left pt-2">
+                <Reveal variant="tilt-up" delayMs={300} durationMs={620} immediate={revealReady}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQuickPrompt(
+                        "Build a modern SaaS analytics dashboard with user authentication, interactive charts, and real-time filters."
+                      )
+                    }
+                    className="w-full h-full rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] hover:border-[#D1D5DB] p-4 transition-all hover:shadow-md cursor-pointer space-y-2 text-left"
+                  >
+                    <div className="w-8 h-8 rounded-xl bg-amber-100/80 text-amber-700 flex items-center justify-center">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                    <p className="text-xs font-semibold text-[#111827]">Generate web app</p>
+                    <p className="text-[11px] text-[#6B7280] leading-relaxed">
+                      Create full-stack UI, APIs &amp; database schemas from prompts
+                    </p>
+                  </button>
+                </Reveal>
 
-          {/* Bottom Rounded Prompt Composer (Matching Reference Bottom Input Bar) */}
-          <form onSubmit={handleQuickCreateAndBuild} className="relative z-10 mt-8">
-            {createError && (
-              <p className="text-xs text-rose-600 mb-2 px-1">{createError}</p>
-            )}
-            <div className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] focus-within:bg-white focus-within:border-[#9CA3AF] p-3.5 shadow-xs transition-all space-y-3">
-              <textarea
-                rows={2}
-                value={quickPrompt}
-                onChange={(e) => setQuickPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void handleQuickCreateAndBuild();
-                  }
-                }}
-                placeholder="Initiate a build prompt or describe the website you want Buildora AI to generate and run on localhost..."
-                className="w-full bg-transparent text-xs text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-none"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex flex-wrap items-center gap-2">
+                <Reveal variant="scale-in" delayMs={380} durationMs={620} immediate={revealReady}>
                   <Link
-                    href="/dashboard/projects/new"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] px-3 py-1.5 text-[11px] font-medium text-[#374151] transition-colors"
+                    href="/dashboard/localhost"
+                    className="h-full rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] hover:border-[#D1D5DB] p-4 transition-all hover:shadow-md space-y-2 block"
                   >
-                    <Paperclip className="w-3 h-3" />
-                    <span>Import / Template</span>
+                    <div className="w-8 h-8 rounded-xl bg-emerald-100/80 text-emerald-700 flex items-center justify-center">
+                      <Globe className="w-4 h-4" />
+                    </div>
+                    <p className="text-xs font-semibold text-[#111827]">Run on localhost</p>
+                    <p className="text-[11px] text-[#6B7280] leading-relaxed">
+                      Write generated files to disk &amp; serve live on local ports
+                    </p>
                   </Link>
+                </Reveal>
 
-                  <select
-                    value={selectedFramework}
-                    onChange={(e) => setSelectedFramework(e.target.value)}
-                    aria-label="Select Framework"
-                    className="rounded-full bg-[#F3F4F6] px-3 py-1.5 text-[11px] font-medium text-[#374151] focus:outline-none cursor-pointer"
+                <Reveal variant="flip-card" delayMs={460} durationMs={620} immediate={revealReady}>
+                  <Link
+                    href="/dashboard/security"
+                    className="h-full rounded-2xl bg-[#FAFAFB] hover:bg-white border border-[#E5E7EB] hover:border-[#D1D5DB] p-4 transition-all hover:shadow-md space-y-2 block"
                   >
-                    <option>Next.js (TypeScript)</option>
-                    <option>React + TypeScript</option>
-                    <option>HTML / CSS / JS</option>
-                  </select>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={!quickPrompt.trim() || creating}
-                  className="w-9 h-9 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-35 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                  title="Create project, generate with AI & run on localhost"
-                >
-                  {creating ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <ArrowUp className="w-4 h-4" />
-                  )}
-                </button>
+                    <div className="w-8 h-8 rounded-xl bg-indigo-100/80 text-indigo-700 flex items-center justify-center">
+                      <ShieldCheck className="w-4 h-4" />
+                    </div>
+                    <p className="text-xs font-semibold text-[#111827]">Security &amp; code scan</p>
+                    <p className="text-[11px] text-[#6B7280] leading-relaxed">
+                      Inspect vulnerabilities, secrets &amp; audit built codebases
+                    </p>
+                  </Link>
+                </Reveal>
               </div>
             </div>
-          </form>
-        </section>
+
+            {/* Bottom Rounded Prompt Composer (Matching Reference Bottom Input Bar) */}
+            <Reveal variant="fade-rise" delayMs={480} durationMs={600} immediate={revealReady} className="relative z-10 mt-8">
+              <form onSubmit={handleQuickCreateAndBuild}>
+                {createError && (
+                  <p className="text-xs text-rose-600 mb-2 px-1">{createError}</p>
+                )}
+                <div className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] focus-within:bg-white focus-within:border-[#9CA3AF] p-3.5 shadow-xs transition-all space-y-3">
+                  <textarea
+                    rows={2}
+                    value={quickPrompt}
+                    onChange={(e) => setQuickPrompt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleQuickCreateAndBuild();
+                      }
+                    }}
+                    placeholder="Initiate a build prompt or describe the website you want Buildora AI to generate and run on localhost..."
+                    className="w-full bg-transparent text-xs text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-none"
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href="/dashboard/projects/new"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] px-3 py-1.5 text-[11px] font-medium text-[#374151] transition-colors"
+                      >
+                        <Paperclip className="w-3 h-3" />
+                        <span>Import / Template</span>
+                      </Link>
+
+                      <select
+                        value={selectedFramework}
+                        onChange={(e) => setSelectedFramework(e.target.value)}
+                        aria-label="Select Framework"
+                        className="rounded-full bg-[#F3F4F6] px-3 py-1.5 text-[11px] font-medium text-[#374151] focus:outline-none cursor-pointer"
+                      >
+                        <option>Next.js (TypeScript)</option>
+                        <option>React + TypeScript</option>
+                        <option>HTML / CSS / JS</option>
+                      </select>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!quickPrompt.trim() || creating}
+                      className="w-9 h-9 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-35 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                      title="Create project, generate with AI & run on localhost"
+                    >
+                      {creating ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <ArrowUp className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </Reveal>
+          </section>
+        </Reveal>
 
         {/* Compact Live KPI Row */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {[
-            {
-              label: "Projects",
-              value: data.projects.length,
-              sub: `${data.projects.reduce((a, p) => a + p.fileCount, 0)} files`,
-              icon: FolderKanban,
-              href: "/dashboard/projects",
-            },
-            {
-              label: "AI Tokens",
-              value: data.usage.totalTokens.toLocaleString(),
-              sub: `${data.usage.totalRequests} agent runs`,
-              icon: Cpu,
-              href: "/dashboard/agents",
-            },
-            {
-              label: "Deployments",
-              value: data.deployments.length,
-              sub: `${data.deployments.filter((d) => d.status === "live").length} live`,
-              icon: Rocket,
-              href: "/dashboard/deployments",
-            },
-            {
-              label: "Security Alerts",
-              value: data.securitySummary.totalOpen,
-              sub: `${data.securitySummary.openCritical} crit · ${data.securitySummary.openHigh} high`,
-              icon: ShieldCheck,
-              href: "/dashboard/security",
-            },
-          ].map((stat) => {
+          {(
+            [
+              {
+                label: "Projects",
+                value: data.projects.length,
+                sub: `${data.projects.reduce((a, p) => a + p.fileCount, 0)} files`,
+                icon: FolderKanban,
+                href: "/dashboard/projects",
+                variant: "scale-in" as RevealVariant,
+                delayMs: 360,
+              },
+              {
+                label: "AI Tokens",
+                value: data.usage.totalTokens,
+                sub: `${data.usage.totalRequests} agent runs`,
+                icon: Cpu,
+                href: "/dashboard/agents",
+                variant: "drop-bounce" as RevealVariant,
+                delayMs: 430,
+              },
+              {
+                label: "Deployments",
+                value: data.deployments.length,
+                sub: `${data.deployments.filter((d) => d.status === "live").length} live`,
+                icon: Rocket,
+                href: "/dashboard/deployments",
+                variant: "tilt-up" as RevealVariant,
+                delayMs: 500,
+              },
+              {
+                label: "Security Alerts",
+                value: data.securitySummary.totalOpen,
+                sub: `${data.securitySummary.openCritical} crit · ${data.securitySummary.openHigh} high`,
+                icon: ShieldCheck,
+                href: "/dashboard/security",
+                variant: "blur-focus" as RevealVariant,
+                delayMs: 570,
+              },
+            ]
+          ).map((stat) => {
             const Icon = stat.icon;
             return (
-              <Link
+              <Reveal
                 key={stat.label}
-                href={stat.href}
-                className="rounded-2xl bg-white border border-[#E5E7EB] p-4 hover:shadow-sm transition-all"
+                variant={stat.variant}
+                delayMs={stat.delayMs}
+                durationMs={580}
+                immediate={revealReady}
               >
-                <div className="flex items-center justify-between text-[11px] font-medium text-[#6B7280]">
-                  <span>{stat.label}</span>
-                  <Icon className="w-4 h-4 text-[#111827]" />
-                </div>
-                <p className="text-2xl font-semibold text-[#111827] mt-1">{stat.value}</p>
-                <p className="text-[11px] text-[#9CA3AF] mt-0.5">{stat.sub}</p>
-              </Link>
+                <Link
+                  href={stat.href}
+                  className="block h-full rounded-2xl bg-white border border-[#E5E7EB] p-4 hover:shadow-sm transition-all"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-medium text-[#6B7280]">
+                    <span>{stat.label}</span>
+                    <Icon className="w-4 h-4 text-[#111827]" />
+                  </div>
+                  <p className="text-2xl font-semibold text-[#111827] mt-1">
+                    <CountUpMetric value={stat.value} suffix="" locale />
+                  </p>
+                  <p className="text-[11px] text-[#9CA3AF] mt-0.5">{stat.sub}</p>
+                </Link>
+              </Reveal>
             );
           })}
         </div>
       </div>
 
       {/* RIGHT PANEL — WORKSPACE & AGENT HISTORY (MATCHING REFERENCE RIGHT RAIL) */}
-      <aside className="xl:col-span-4 rounded-3xl bg-white border border-[#E5E7EB] p-5 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between min-h-[660px] space-y-4">
+      <Reveal
+        variant="curtain-right"
+        delayMs={180}
+        durationMs={700}
+        immediate={revealReady}
+        className="xl:col-span-4"
+      >
+      <aside className="rounded-3xl bg-white border border-[#E5E7EB] p-5 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between min-h-[660px] space-y-4">
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-[#111827]">Workspace history</h2>
@@ -543,6 +597,7 @@ export default function DashboardOverviewPage() {
           Create new project
         </Link>
       </aside>
+      </Reveal>
     </div>
   );
 }

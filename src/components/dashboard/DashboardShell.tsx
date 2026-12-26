@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
@@ -41,6 +41,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
 import { FourPointStar } from "@/components/home/RevealPrimitives";
 import WelcomeIntroOverlay from "@/components/dashboard/WelcomeIntroOverlay";
+import { DashboardRevealProvider } from "@/components/dashboard/DashboardRevealContext";
 
 interface DashboardShellProps {
   user: SessionUser;
@@ -81,6 +82,16 @@ export default function DashboardShell({
   const [runningLocalhostCount, setRunningLocalhostCount] = useState(0);
   const [manualTopBarHidden, setManualTopBarHidden] = useState<boolean | null>(null);
   const [studioFullscreen, setStudioFullscreen] = useState(false);
+  const [introActive, setIntroActive] = useState(false);
+  const [revealCycle, setRevealCycle] = useState(0);
+
+  const handleIntroStateChange = useCallback((active: boolean) => {
+    setIntroActive(active);
+  }, []);
+
+  const handleRevealStart = useCallback(() => {
+    setRevealCycle((c) => c + 1);
+  }, []);
   const [liveQuota, setLiveQuota] = useState<{
     userId: string;
     creditsRemaining: number;
@@ -226,13 +237,18 @@ export default function DashboardShell({
 
   return (
     <div className="min-h-screen bg-[#F3F4F6] text-[#111827] flex">
-      <WelcomeIntroOverlay />
+      <WelcomeIntroOverlay
+        onIntroStateChange={handleIntroStateChange}
+        onRevealStart={handleRevealStart}
+      />
       {/* LEFT COLLAPSIBLE LUMINOUS SIDEBAR (MATCHING REFERENCE STUDIO LAYOUT) */}
       {!studioFullscreen && (
       <aside
         className={`${
           collapsed ? "w-[74px]" : "w-[248px]"
-        } shrink-0 bg-[#F7F8FA] border-r border-[#E5E7EB] flex flex-col justify-between transition-all duration-300 sticky top-0 h-screen z-30`}
+        } shrink-0 bg-[#F7F8FA] border-r border-[#E5E7EB] flex flex-col justify-between transition-all duration-300 sticky top-0 h-screen z-30 ${
+          introActive ? "opacity-0" : "dashboard-reveal-sidebar"
+        }`}
       >
         <div className="flex flex-col min-h-0 flex-1">
           {/* Brand + Collapse Toggle */}
@@ -485,7 +501,11 @@ export default function DashboardShell({
       <div className="flex-1 flex flex-col min-w-0 bg-[#FAFAFC]">
         {/* TOP NAVIGATION BAR */}
         {!hideTopBar && (
-        <header className="h-16 bg-white/90 backdrop-blur-md border-b border-[#E5E7EB] px-4 md:px-7 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <header
+          className={`h-16 bg-white/90 backdrop-blur-md border-b border-[#E5E7EB] px-4 md:px-7 flex items-center justify-between gap-4 sticky top-0 z-20 ${
+            introActive ? "opacity-0" : "dashboard-reveal-topbar"
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href="/"
@@ -740,15 +760,17 @@ export default function DashboardShell({
 
         {/* MAIN VIEWPORT */}
         <main
-          className={
+          className={`${
             studioFullscreen
               ? "flex-1 p-0 w-full"
               : isBuilderRoute
               ? "flex-1 p-2.5 md:p-3.5 max-w-[1800px] w-full mx-auto"
               : "flex-1 p-4 md:p-6 max-w-[1640px] w-full mx-auto"
-          }
+          } ${introActive ? "opacity-0" : "dashboard-reveal-main"}`}
         >
-          {children}
+          <DashboardRevealProvider value={{ revealReady: !introActive, revealCycle }}>
+            {children}
+          </DashboardRevealProvider>
         </main>
       </div>
 
