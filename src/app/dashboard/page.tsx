@@ -10,9 +10,6 @@ import {
   Globe,
   ShieldCheck,
   Search,
-  FolderKanban,
-  Cpu,
-  Rocket,
   AlertCircle,
   Paperclip,
   Image as ImageIcon,
@@ -34,11 +31,7 @@ import {
   MAX_WINDOW_IMAGES,
 } from "@/lib/image-quota";
 import ImageAttachmentTray from "@/components/dashboard/ImageAttachmentTray";
-import {
-  CountUpMetric,
-  Reveal,
-  type RevealVariant,
-} from "@/components/home/RevealPrimitives";
+import { Reveal } from "@/components/home/RevealPrimitives";
 import BuildoraLogo from "@/components/BuildoraLogo";
 import { useDashboardReveal } from "@/components/dashboard/DashboardRevealContext";
 
@@ -510,75 +503,6 @@ export default function DashboardOverviewPage() {
             </Reveal>
           </section>
         </Reveal>
-
-        {/* Compact Live KPI Row */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {(
-            [
-              {
-                label: "Projects",
-                value: data.projects.length,
-                sub: `${data.projects.reduce((a, p) => a + p.fileCount, 0)} files`,
-                icon: FolderKanban,
-                href: "/dashboard/projects",
-                variant: "scale-in" as RevealVariant,
-                delayMs: 360,
-              },
-              {
-                label: "AI Tokens",
-                value: data.usage.totalTokens,
-                sub: `${data.usage.totalRequests} agent runs`,
-                icon: Cpu,
-                href: "/dashboard/agents",
-                variant: "drop-bounce" as RevealVariant,
-                delayMs: 430,
-              },
-              {
-                label: "Deployments",
-                value: data.deployments.length,
-                sub: `${data.deployments.filter((d) => d.status === "live").length} live`,
-                icon: Rocket,
-                href: "/dashboard/deployments",
-                variant: "tilt-up" as RevealVariant,
-                delayMs: 500,
-              },
-              {
-                label: "Security Alerts",
-                value: data.securitySummary.totalOpen,
-                sub: `${data.securitySummary.openCritical} crit · ${data.securitySummary.openHigh} high`,
-                icon: ShieldCheck,
-                href: "/dashboard/security",
-                variant: "blur-focus" as RevealVariant,
-                delayMs: 570,
-              },
-            ]
-          ).map((stat) => {
-            const Icon = stat.icon;
-            return (
-              <Reveal
-                key={stat.label}
-                variant={stat.variant}
-                delayMs={stat.delayMs}
-                durationMs={580}
-                immediate={revealReady}
-              >
-                <Link
-                  href={stat.href}
-                  className="block h-full rounded-2xl bg-white border border-[#E5E7EB] p-4 hover:shadow-sm transition-all"
-                >
-                  <div className="flex items-center justify-between text-[11px] font-medium text-[#6B7280]">
-                    <span>{stat.label}</span>
-                    <Icon className="w-4 h-4 text-[#111827]" />
-                  </div>
-                  <p className="text-2xl font-semibold text-[#111827] mt-1">
-                    <CountUpMetric value={stat.value} suffix="" locale />
-                  </p>
-                  <p className="text-[11px] text-[#9CA3AF] mt-0.5">{stat.sub}</p>
-                </Link>
-              </Reveal>
-            );
-          })}
-        </div>
       </div>
 
       {/* RIGHT PANEL — WORKSPACE & AGENT HISTORY (MATCHING REFERENCE RIGHT RAIL) */}

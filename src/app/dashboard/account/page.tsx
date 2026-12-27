@@ -1,8 +1,30 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { User, CheckCircle2, AlertCircle } from "lucide-react";
+import Link from "next/link";
+import {
+  User,
+  CheckCircle2,
+  AlertCircle,
+  FolderKanban,
+  Cpu,
+  Rocket,
+  ShieldCheck,
+} from "lucide-react";
 import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
+import { CountUpMetric } from "@/components/home/RevealPrimitives";
+
+interface ProfileStats {
+  projectCount: number;
+  fileCount: number;
+  totalTokens: number;
+  totalRequests: number;
+  deploymentCount: number;
+  liveDeployments: number;
+  securityOpen: number;
+  securityCritical: number;
+  securityHigh: number;
+}
 
 export default function AccountPage() {
   const [fullName, setFullName] = useState("");
@@ -23,6 +45,7 @@ export default function AccountPage() {
       created_at: string;
     }>
   >([]);
+  const [stats, setStats] = useState<ProfileStats | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
@@ -44,6 +67,31 @@ export default function AccountPage() {
         }
         setUsageHistory(d.usageHistory ?? []);
       });
+
+    fetch("/api/dashboard/overview", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((ov) => {
+        if (!ov) return;
+        const projects = Array.isArray(ov.projects) ? ov.projects : [];
+        const deployments = Array.isArray(ov.deployments) ? ov.deployments : [];
+        setStats({
+          projectCount: projects.length,
+          fileCount: projects.reduce(
+            (sum: number, p: { fileCount?: number }) => sum + (p.fileCount ?? 0),
+            0
+          ),
+          totalTokens: ov.usage?.totalTokens ?? 0,
+          totalRequests: ov.usage?.totalRequests ?? 0,
+          deploymentCount: deployments.length,
+          liveDeployments: deployments.filter(
+            (d: { status?: string }) => d.status === "live"
+          ).length,
+          securityOpen: ov.securitySummary?.totalOpen ?? 0,
+          securityCritical: ov.securitySummary?.openCritical ?? 0,
+          securityHigh: ov.securitySummary?.openHigh ?? 0,
+        });
+      })
+      .catch(() => {});
   }, []);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -80,6 +128,60 @@ export default function AccountPage() {
           ACCOUNT &amp; PROFILE
         </h1>
       </div>
+
+      {/* Live Workspace KPI Row moved from Dashboard */}
+      {stats && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {[
+            {
+              label: "Projects",
+              value: stats.projectCount,
+              sub: `${stats.fileCount} files`,
+              icon: FolderKanban,
+              href: "/dashboard/projects",
+            },
+            {
+              label: "AI Tokens",
+              value: stats.totalTokens,
+              sub: `${stats.totalRequests} agent runs`,
+              icon: Cpu,
+              href: "/dashboard/agents",
+            },
+            {
+              label: "Deployments",
+              value: stats.deploymentCount,
+              sub: `${stats.liveDeployments} live`,
+              icon: Rocket,
+              href: "/dashboard/deployments",
+            },
+            {
+              label: "Security Alerts",
+              value: stats.securityOpen,
+              sub: `${stats.securityCritical} crit · ${stats.securityHigh} high`,
+              icon: ShieldCheck,
+              href: "/dashboard/security",
+            },
+          ].map((stat) => {
+            const Icon = stat.icon;
+            return (
+              <Link
+                key={stat.label}
+                href={stat.href}
+                className="block rounded-2xl bg-white border border-[#E5E7EB] p-4 hover:shadow-sm transition-all"
+              >
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#6B7280]">
+                  <span>{stat.label}</span>
+                  <Icon className="w-4 h-4 text-[#111827]" />
+                </div>
+                <p className="text-2xl font-semibold text-[#111827] mt-1">
+                  <CountUpMetric value={stat.value} suffix="" locale />
+                </p>
+                <p className="text-[11px] text-[#9CA3AF] mt-0.5">{stat.sub}</p>
+              </Link>
+            );
+          })}
+        </div>
+      )}
 
       {msg && (
         <div className="p-3 border border-emerald-700 bg-emerald-50 text-xs text-emerald-800 flex items-center gap-2">
