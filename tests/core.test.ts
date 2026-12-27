@@ -50,6 +50,11 @@ import {
   assertSafeExternalPgUrl,
 } from "../src/lib/security/network.ts";
 import {
+  buildConversationHistoryContext,
+  buildWorkspaceFilesContext,
+  formatFinalAssistantResponse,
+} from "../src/lib/ai/prompt-context.ts";
+import {
   checkAccountLockout,
   checkRateLimit,
   clearFailedLoginAttempts,
@@ -677,4 +682,55 @@ test("Rate limit headers include standard X-RateLimit-* and Retry-After plus acc
   assert.equal(checkAccountLockout(email).allowed, false);
   clearFailedLoginAttempts(email);
   assert.equal(checkAccountLockout(email).allowed, true);
+});
+
+test("Prompt context preserves old conversation turns, prioritizes mentioned files, and formats Antigravity verification summary", () => {
+  const history = buildConversationHistoryContext(
+    [
+      {
+        role: "user",
+        content: "Build a silver and gold SaaS dashboard.",
+        created_at: "2026-12-27T01:00:00.000Z",
+      },
+      {
+        role: "assistant",
+        content: "### Plan\n- Created silver and gold theme in src/App.tsx",
+        created_at: "2026-12-27T01:00:30.000Z",
+        agent_steps: { changedFiles: ["src/App.tsx"] },
+      },
+      {
+        role: "user",
+        content: "Add a dark navbar toggle.",
+        created_at: "2026-12-27T01:01:00.000Z",
+      },
+    ],
+    "Add a dark navbar toggle."
+  );
+  assert.equal(history.includes("silver and gold SaaS dashboard"), true);
+  assert.equal(history.includes("Files changed in that turn: src/App.tsx"), true);
+  assert.equal(history.includes("Add a dark navbar toggle."), false);
+
+  const filesCtx = buildWorkspaceFilesContext(
+    [
+      { path: "src/components/Old.tsx", language: "typescript", content: "export const Old = 1;" },
+      { path: "src/components/Navbar.tsx", language: "typescript", content: "export const Navbar = 2;" },
+      { path: "src/App.tsx", language: "typescript", content: "export default function App() {}" },
+    ],
+    "Update Navbar.tsx styling"
+  );
+  assert.equal(filesCtx.includes("Workspace File Index (3 total)"), true);
+  assert.equal(filesCtx.indexOf("--- src/App.tsx") < filesCtx.indexOf("--- src/components/Old.tsx"), true);
+  assert.equal(filesCtx.indexOf("--- src/components/Navbar.tsx") < filesCtx.indexOf("--- src/components/Old.tsx"), true);
+
+  const formatted = formatFinalAssistantResponse({
+    rawAssistantText: "### Plan\n- Updated Navbar\n<buildora_file path=\"src/App.tsx\" action=\"upsert\">code</buildora_file>",
+    changedPaths: ["src/App.tsx"],
+    testSummary: "Compiled cleanly (3 files).",
+    securitySummary: "0 findings.",
+  });
+  assert.equal(formatted.includes("<buildora_file"), false);
+  assert.equal(formatted.includes("### Verification"), true);
+  assert.equal(formatted.includes("`src/App.tsx`"), true);
+  assert.equal(formatted.includes("Compiled cleanly (3 files)."), true);
+  assert.equal(formatted.includes("0 findings."), true);
 });

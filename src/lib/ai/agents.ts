@@ -15,6 +15,14 @@ import {
   type MultimodalAttachment,
 } from "@/lib/ai/client";
 import { GEMINI_DEFAULT_MODEL, normalizeModelId } from "@/lib/ai/models";
+import {
+  ANTIGRAVITY_BUILDER_STYLE_RULES,
+  ANTIGRAVITY_PLANNER_INSTRUCTION,
+  buildConversationHistoryContext,
+  buildWorkspaceFilesContext,
+  formatFinalAssistantResponse,
+  type ConversationMessageLike,
+} from "@/lib/ai/prompt-context";
 import { bundleProjectPreview, repairLucideImports } from "@/lib/preview/bundler";
 import {
   computeOverallRisk,
@@ -189,20 +197,24 @@ export async function* orchestrateBuildWorkflow(opts: {
     throw new Error("Project not found.");
   }
 
-  const existingFilesRaw = await listProjectFiles(opts.projectId, opts.userId);
+  const [existingFilesRaw, historySnap] = await Promise.all([
+    listProjectFiles(opts.projectId, opts.userId),
+    db.collection("messages").where("conversation_id", "==", opts.conversationId).get(),
+  ]);
   const existingFiles: ProjectFileInput[] = existingFilesRaw.map((f) => ({
     path: f.path,
     language: f.language,
     content: f.content,
   }));
   const isFollowUp = existingFiles.length > 0;
-  const existingFilesContext =
-    existingFiles.length === 0
-      ? "(No existing files yet — greenfield project.)"
-      : existingFiles
-          .slice(0, 24)
-          .map((f) => `--- ${f.path} (${f.language}) ---\n${f.content.slice(0, 6000)}`)
-          .join("\n\n");
+  const historyMessages: ConversationMessageLike[] = historySnap.docs
+    .map((d) => d.data() as ConversationMessageLike & { user_id?: string })
+    .filter((m) => !m.user_id || m.user_id === opts.userId);
+  const conversationHistoryContext = buildConversationHistoryContext(
+    historyMessages,
+    opts.prompt
+  );
+  const existingFilesContext = buildWorkspaceFilesContext(existingFiles, opts.prompt);
   const requestedNorm = normalizeModelId(opts.requestedModel || project.preferred_model);
   let activeModel =
     requestedNorm.provider === "gemini" ? requestedNorm.model : GEMINI_DEFAULT_MODEL;
@@ -219,6 +231,8 @@ export async function* orchestrateBuildWorkflow(opts: {
   let nextInteractionId: string | null = opts.previousInteractionId ?? null;
   let finalAssistantSummary = "Build cycle completed.";
   let finalChangedPaths: string[] = [];
+  let finalTestSummary: string | null = null;
+  let finalSecuritySummary: string | null = null;
 
   // STEP 1: PLANNER AGENT
   let plan: Record<string, unknown> = {};
@@ -246,10 +260,14 @@ export async function* orchestrateBuildWorkflow(opts: {
       const plannerResp = await runTextModel({
         userId: opts.userId,
         requestedModel: activeModel,
-        systemInstruction:
-          "You are the Buildora Planner Agent. Analyze the user's request and existing files. Return strict, concise JSON (keep summary under 35 words). Keep filesToWrite focused on 1 to 3 core files starting with 'src/App.tsx' so builds complete rapidly. Populate databaseTables ONLY if persistence, user accounts, database tables, or CRUD data models are required. If existing files exist, prefer targeted incremental modifications over regenerating everything.",
+        systemInstruction: ANTIGRAVITY_PLANNER_INSTRUCTION,
         prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference}, Auth required: ${project.auth_required})
-User Request: ${opts.prompt}
+
+Conversation History (previous prompts & turns to preserve continuity):
+${conversationHistoryContext}
+
+Current User Request:
+${opts.prompt}
 
 Existing Workspace Files:
 ${existingFilesContext}`,
@@ -388,9 +406,14 @@ ${existingFilesContext}`,
         userId: opts.userId,
         requestedModel: activeModel,
         systemInstruction:
-          "You are the Buildora Database Agent. Return strict JSON containing schema definitions (`migrationSql` for SQL/PostgreSQL OR `firestoreSchema` JSON/rules when Firestore is selected), an array of collection/table names (`tables`), and `summary`. Never include destructive DROP statements unless explicitly requested.",
+          "You are the Buildora Database Agent (Antigravity engineering style). Read the full Conversation History and Existing Schema Files so updates build cleanly on prior prompts. Return strict JSON containing schema definitions (`migrationSql` for SQL/PostgreSQL OR `firestoreSchema` JSON/rules when Firestore is selected), an array of collection/table names (`tables`), and a clear technical `summary`. Never include destructive DROP statements unless explicitly requested.",
         prompt: `Project: ${project.name} (Preferred DB: ${project.database_preference})
-User Request: ${opts.prompt}
+
+Conversation History (previous prompts & turns):
+${conversationHistoryContext}
+
+Current User Request:
+${opts.prompt}
 Planned Collections/Tables: ${JSON.stringify(plan.databaseTables ?? [])}
 Existing Schema Files:
 ${
@@ -604,20 +627,14 @@ ${
     }
 
     const systemPrompt = `You are the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
-Your output MUST follow this exact structured format so our server writes real files to Cloud Firestore and compiles them in esbuild for live browser preview:
+${ANTIGRAVITY_BUILDER_STYLE_RULES}
 
-1. Start with a concise human-readable explanation of what you are building or modifying (1-3 short sentences).
-2. Output each created or modified file using explicit XML-like file tags:
-<buildora_file path="src/App.tsx" action="upsert">
-// complete valid TypeScript/React/CSS/API/SQL code here
-</buildora_file>
-
-CRITICAL ENGINEERING & SPEED RULES:
+CRITICAL TECHNICAL & BUILD RULES:
 - For React/UI applications, ALWAYS output <buildora_file path="src/App.tsx" action="upsert"> FIRST before any other files, and ensure "src/App.tsx" exports a default React component (using React hooks, lucide-react icons, and Tailwind CSS utility classes) so the live sandboxed esbuild preview renders immediately.
 - When building full websites (INITIAL GENERATION MODE), structure polished multi-section layouts using reusable components (for example "src/App.tsx" plus "src/components/Reveal.tsx" for IntersectionObserver scroll-reveal animations like fade-up/slide-left/slide-right/zoom-in, "src/components/Navbar.tsx", and "src/components/Footer.tsx") across 2 to 4 clean files, covering navigation, hero, interactive sections, and footer.
 - You may split components into "src/components/..." and import them with relative paths (e.g. "./components/Navbar") or "@/components/..." and create backend API handlers under "src/app/api/.../route.ts" when backend logic is requested.
 - Only use packages available in standard browser React + lucide-react + Tailwind CSS inside frontend UI components, and strictly use real lucide-react icon names (e.g. Shield, Lock, Activity, CheckCircle2, XCircle, AlertTriangle, ArrowRight, ArrowUpRight, Layers, Users, BarChart2, BarChart3, TrendingUp, CreditCard, Search, ShoppingBag, Plus, Minus, Calendar, Clock, MapPin, BookOpen, Award, Zap, Sparkles, Menu, X, Sliders, Download, Star, Briefcase, Code2, Database, Terminal, Bell, Settings, Sun, Moon, Play, Pause, ChevronRight, Globe, Mail, Flame, RefreshCw — never invent names like ChartBar2 or XCircle2).
-- If existing files exist (${isFollowUp ? "FOLLOW-UP MODIFICATION MODE" : "INITIAL GENERATION MODE"}), ONLY emit <buildora_file> blocks for files you are adding or modifying — preserve all untouched files!
+- If existing files exist (${isFollowUp ? "FOLLOW-UP MODIFICATION MODE" : "INITIAL GENERATION MODE"}), ONLY emit <buildora_file> blocks for files you are adding or modifying — preserve all untouched files and all constraints from previous prompts!
 - NEVER embed real or fake secrets/passwords in source code.
 - Write complete, working code inside every <buildora_file> block.`;
 
@@ -627,7 +644,10 @@ Framework: ${project.framework}
 Database Preference: ${project.database_preference}
 Auth Required: ${project.auth_required}
 
-User Request:
+Conversation History (connect with old prompts & carry forward prior requirements):
+${conversationHistoryContext}
+
+Current User Request:
 ${opts.prompt}
 
 Architecture Plan:
@@ -1064,6 +1084,7 @@ ${brokenFile.content.slice(0, 28_000)}`,
     const testSummary = bundleResult.success
       ? `Compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
       : `Detected ${bundleResult.errors.length} compile error(s) across ${bundleResult.fileCount} files.`;
+    finalTestSummary = testSummary;
 
     await recordAgentTask({
       projectId: opts.projectId,
@@ -1140,6 +1161,7 @@ ${brokenFile.content.slice(0, 28_000)}`,
       signal: opts.signal,
     });
 
+    finalSecuritySummary = scanResult.summary;
     await recordAgentTask({
       projectId: opts.projectId,
       projectName: project.name,
@@ -1174,13 +1196,21 @@ ${brokenFile.content.slice(0, 28_000)}`,
     }
   }
 
+  const formattedAssistantMessage = formatFinalAssistantResponse({
+    rawAssistantText: finalAssistantSummary,
+    changedPaths: finalChangedPaths,
+    planSummary: typeof plan.summary === "string" ? plan.summary : null,
+    testSummary: finalTestSummary,
+    securitySummary: finalSecuritySummary,
+  });
+
   // Persist assistant message in Firestore
   await db.collection("messages").add({
     conversation_id: opts.conversationId,
     project_id: opts.projectId,
     user_id: opts.userId,
     role: "assistant",
-    content: finalAssistantSummary,
+    content: formattedAssistantMessage,
     attachments: [],
     agent_steps: {
       changedFiles: finalChangedPaths,
@@ -1194,7 +1224,7 @@ ${brokenFile.content.slice(0, 28_000)}`,
   yield {
     type: "done",
     data: {
-      assistantText: finalAssistantSummary,
+      assistantText: formattedAssistantMessage,
       changedFiles: finalChangedPaths,
       modelUsed: finalModelUsed,
       totalTokens: totalTokensUsed,
