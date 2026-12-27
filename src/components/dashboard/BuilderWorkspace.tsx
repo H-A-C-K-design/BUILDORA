@@ -40,6 +40,19 @@ import {
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 import { buildAutoFixUserPrompt } from "@/lib/ai/code-repair";
 import {
+  DEFAULT_IMAGE_PROMPT,
+  extractImagesFromClipboard,
+  isImageAttachment,
+  MAX_IMAGES_PER_PROMPT,
+  processImageFileForPrompt,
+  type AttachmentPayload,
+} from "@/lib/image-attachments";
+import {
+  formatImageQuotaExhaustedMessage,
+  MAX_WINDOW_IMAGES,
+} from "@/lib/image-quota";
+import ImageAttachmentTray from "@/components/dashboard/ImageAttachmentTray";
+import {
   configureMonacoDefaults,
   getMonacoLanguage,
   syncMonacoWorkspaceLibs,
@@ -72,13 +85,6 @@ interface ChatMessage {
   model_used?: string | null;
   attachments?: Array<{ name: string; mimeType: string }>;
   created_at?: string;
-}
-
-interface AttachmentPayload {
-  name: string;
-  mimeType: string;
-  textContent?: string;
-  base64Data?: string;
 }
 
 interface AgentStepState {
@@ -126,6 +132,15 @@ export default function BuilderWorkspace({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [promptInput, setPromptInput] = useState(initialPrompt ?? "");
   const [attachments, setAttachments] = useState<AttachmentPayload[]>([]);
+  const [imageQuota, setImageQuota] = useState<{
+    imagesRemaining: number;
+    maxImages: number;
+    nextImageResetAt: string | null;
+  }>({
+    imagesRemaining: MAX_WINDOW_IMAGES,
+    maxImages: MAX_WINDOW_IMAGES,
+    nextImageResetAt: null,
+  });
 
   const [streaming, setStreaming] = useState(false);
   const [streamedText, setStreamedText] = useState("");
@@ -368,25 +383,93 @@ export default function BuilderWorkspace({
     }
   };
 
+  const refreshImageQuota = useCallback(() => {
+    fetch("/api/account", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.user && typeof d.user.imagesRemaining === "number") {
+          setImageQuota({
+            imagesRemaining: d.user.imagesRemaining,
+            maxImages: d.user.maxImages ?? MAX_WINDOW_IMAGES,
+            nextImageResetAt: d.user.nextImageResetAt ?? null,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshImageQuota();
+    window.addEventListener("buildora:credits-updated", refreshImageQuota);
+    return () => window.removeEventListener("buildora:credits-updated", refreshImageQuota);
+  }, [refreshImageQuota]);
+
+  const stageImageFiles = useCallback(
+    async (imageFiles: File[]) => {
+      if (imageFiles.length === 0) return;
+      setStreamError(null);
+      const currentImgCount = attachments.filter(isImageAttachment).length;
+      const allowedSlots =
+        Math.min(imageQuota.imagesRemaining, MAX_IMAGES_PER_PROMPT) - currentImgCount;
+      if (allowedSlots <= 0) {
+        setStreamError(
+          formatImageQuotaExhaustedMessage({
+            imagesRemaining: imageQuota.imagesRemaining,
+            requestedCount: currentImgCount + imageFiles.length,
+            nextResetAt: imageQuota.nextImageResetAt,
+          })
+        );
+        return;
+      }
+
+      const toAdd = imageFiles.slice(0, allowedSlots);
+      const next: AttachmentPayload[] = [];
+      for (let i = 0; i < toAdd.length; i += 1) {
+        try {
+          next.push(await processImageFileForPrompt(toAdd[i], currentImgCount + i + 1));
+        } catch (err) {
+          setStreamError(err instanceof Error ? err.message : "Failed to read pasted image.");
+        }
+      }
+      if (next.length > 0) {
+        setAttachments((prev) => [...prev, ...next]);
+      }
+      if (imageFiles.length > toAdd.length) {
+        setStreamError(
+          formatImageQuotaExhaustedMessage({
+            imagesRemaining: imageQuota.imagesRemaining,
+            requestedCount: currentImgCount + imageFiles.length,
+            nextResetAt: imageQuota.nextImageResetAt,
+          })
+        );
+      }
+    },
+    [attachments, imageQuota.imagesRemaining, imageQuota.nextImageResetAt]
+  );
+
   const handleAttachmentPick = async (
     e: React.ChangeEvent<HTMLInputElement>,
     kind: "file" | "image"
   ) => {
     const list = Array.from(e.target.files ?? []);
-    const next: AttachmentPayload[] = [];
+    const imgFiles: File[] = [];
+    const textFiles: File[] = [];
 
     for (const file of list) {
       if (kind === "image" || file.type.startsWith("image/")) {
-        const b64 = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            const res = String(reader.result ?? "");
-            resolve(res.split(",")[1] ?? "");
-          };
-          reader.readAsDataURL(file);
-        });
-        next.push({ name: file.name, mimeType: file.type || "image/png", base64Data: b64 });
+        imgFiles.push(file);
       } else {
+        textFiles.push(file);
+      }
+    }
+
+    if (imgFiles.length > 0) {
+      await stageImageFiles(imgFiles);
+    }
+
+    if (textFiles.length > 0) {
+      const next: AttachmentPayload[] = [];
+      for (const file of textFiles) {
         const text = await file.text();
         next.push({
           name: file.name,
@@ -394,15 +477,18 @@ export default function BuilderWorkspace({
           textContent: text.slice(0, 60_000),
         });
       }
+      setAttachments((prev) => [...prev, ...next]);
     }
 
-    setAttachments((prev) => [...prev, ...next]);
     e.target.value = "";
   };
 
   const sendPrompt = useCallback(
-    async (promptText: string) => {
-      if (!promptText.trim() || !conversationId || streaming) return;
+    async (promptText: string, overrideAttachments?: AttachmentPayload[]) => {
+      const activeAttachments = overrideAttachments ?? attachments;
+      const hasImages = activeAttachments.some(isImageAttachment);
+      const effectivePrompt = promptText.trim() || (hasImages ? DEFAULT_IMAGE_PROMPT : "");
+      if (!effectivePrompt || !conversationId || streaming) return;
 
       setStreamError(null);
       setStreaming(true);
@@ -412,12 +498,14 @@ export default function BuilderWorkspace({
       const userMsg: ChatMessage = {
         id: `local-${Date.now()}`,
         role: "user",
-        content: promptText,
-        attachments: attachments.map((a) => ({ name: a.name, mimeType: a.mimeType })),
+        content: effectivePrompt,
+        attachments: activeAttachments.map((a) => ({ name: a.name, mimeType: a.mimeType })),
       };
       setMessages((prev) => [...prev, userMsg]);
-      const sentAttachments = [...attachments];
-      setAttachments([]);
+      const sentAttachments = [...activeAttachments];
+      if (!overrideAttachments) {
+        setAttachments([]);
+      }
       setPromptInput("");
 
       const controller = new AbortController();
@@ -484,7 +572,7 @@ export default function BuilderWorkspace({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             conversationId,
-            prompt: promptText,
+            prompt: effectivePrompt,
             model: GEMINI_DEFAULT_MODEL,
             allowFailover: true,
             attachments: sentAttachments,
@@ -494,7 +582,13 @@ export default function BuilderWorkspace({
 
         if (!res.ok || !res.body) {
           const errJson = await res.json().catch(() => ({}));
+          if (hasImages) {
+            refreshImageQuota();
+          }
           throw new Error(errJson.error || `Request failed (${res.status})`);
+        }
+        if (hasImages) {
+          window.dispatchEvent(new Event("buildora:credits-updated"));
         }
 
         const reader = res.body.getReader();
@@ -542,6 +636,7 @@ export default function BuilderWorkspace({
       loadDiagnostics,
       localhostState?.supported,
       runLocalhostAction,
+      refreshImageQuota,
     ]
   );
 
@@ -552,11 +647,25 @@ export default function BuilderWorkspace({
     }
     if (typeof window === "undefined") return;
     const key = `buildora:autostart:${projectId}`;
+    const attKey = `buildora:autostart-attachments:${projectId}`;
     const queued = sessionStorage.getItem(key);
+    const queuedAttRaw = sessionStorage.getItem(attKey);
     if (queued) {
       autostartConsumedRef.current = true;
       sessionStorage.removeItem(key);
-      void Promise.resolve().then(() => sendPrompt(queued));
+      sessionStorage.removeItem(attKey);
+      let queuedAttachments: AttachmentPayload[] | undefined;
+      if (queuedAttRaw) {
+        try {
+          const parsed = JSON.parse(queuedAttRaw) as AttachmentPayload[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            queuedAttachments = parsed;
+          }
+        } catch {
+          queuedAttachments = undefined;
+        }
+      }
+      void Promise.resolve().then(() => sendPrompt(queued, queuedAttachments));
     }
   }, [conversationId, messages.length, projectId, sendPrompt, streaming]);
 
@@ -950,40 +1059,50 @@ export default function BuilderWorkspace({
 
             {/* Rounded Prompt Composer Bar */}
             <div className="p-3 border-t border-[#F3F4F6] bg-[#FAFAFB] space-y-2">
-              {attachments.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {attachments.map((att, idx) => (
-                    <span
-                      key={idx}
-                      className="inline-flex items-center gap-1 rounded-full bg-white border border-[#E5E7EB] px-2.5 py-0.5 text-[10px] font-mono"
-                    >
-                      {att.name}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAttachments((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="text-rose-600 cursor-pointer"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
+              <ImageAttachmentTray
+                attachments={attachments}
+                onRemove={(idx) =>
+                  setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                }
+                imagesRemaining={imageQuota.imagesRemaining}
+                maxImages={imageQuota.maxImages}
+                nextImageResetAt={imageQuota.nextImageResetAt}
+                compact
+              />
 
-              <div className="rounded-2xl bg-white border border-[#E5E7EB] p-2.5 shadow-2xs space-y-2">
+              <div
+                className="rounded-2xl bg-white border border-[#E5E7EB] p-2.5 shadow-2xs space-y-2"
+                onDragOver={(e) => {
+                  if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  const droppedImages = Array.from(e.dataTransfer?.files ?? []).filter((f) =>
+                    f.type.startsWith("image/")
+                  );
+                  if (droppedImages.length > 0) {
+                    e.preventDefault();
+                    void stageImageFiles(droppedImages);
+                  }
+                }}
+              >
                 <textarea
                   rows={2}
                   value={promptInput}
                   onChange={(e) => setPromptInput(e.target.value)}
+                  onPaste={(e) => {
+                    const pastedImages = extractImagesFromClipboard(e.clipboardData);
+                    if (pastedImages.length > 0) {
+                      e.preventDefault();
+                      void stageImageFiles(pastedImages);
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
                       void sendPrompt(promptInput);
                     }
                   }}
-                  placeholder="Describe what to build or modify..."
+                  placeholder="Describe what to build, or press Ctrl+V to paste a screenshot..."
                   className="w-full text-xs text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-none"
                 />
 
@@ -1002,14 +1121,19 @@ export default function BuilderWorkspace({
                       />
                     </label>
                     <label
-                      className="p-1.5 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#4B5563] transition-colors cursor-pointer"
-                      title="Attach UI reference image"
+                      className={`p-1.5 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#4B5563] transition-colors ${
+                        imageQuota.imagesRemaining <= 0
+                          ? "opacity-45 cursor-not-allowed"
+                          : "cursor-pointer"
+                      }`}
+                      title="Attach UI or error screenshot (max 10 images; resets 16h after reaching 0)"
                     >
                       <ImageIcon className="w-3.5 h-3.5" />
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
                         multiple
+                        disabled={imageQuota.imagesRemaining <= 0}
                         className="hidden"
                         onChange={(e) => void handleAttachmentPick(e, "image")}
                       />
@@ -1028,7 +1152,7 @@ export default function BuilderWorkspace({
                   ) : (
                     <button
                       type="button"
-                      disabled={!promptInput.trim()}
+                      disabled={!promptInput.trim() && attachments.length === 0}
                       onClick={() => void sendPrompt(promptInput)}
                       className="w-8 h-8 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-35 text-white flex items-center justify-center cursor-pointer shrink-0"
                       title="Send prompt"

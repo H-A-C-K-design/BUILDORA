@@ -46,6 +46,18 @@ export const WEBSITE_DETAIL_SPEC = `WEBSITE CRAFT & DETAILING STANDARD (Apply on
    - Build responsive grids from 360px mobile to 1440px desktop using min-w-0 and overflow-x-hidden so nothing overflows horizontally.
    - Maintain readable contrast (>= 4.5:1), semantic HTML (<header>, <nav>, <main>, <section>, <footer>), aria-label on icon-only buttons, keyboard focus-visible rings, and Escape closing for overlays.`;
 
+export const SCREENSHOT_ANALYSIS_RULES = `SCREENSHOT & VISUAL ANALYSIS (ATTACHED IMAGE(S) DETECTED):
+- Carefully examine EVERY attached screenshot before planning or writing code.
+- If the screenshot shows a UI design, website, wireframe, or mockup:
+  1. Extract the exact layout hierarchy (header/nav links, hero split/centering, sidebar, grid columns, cards, tables, footer).
+  2. Extract the visual design tokens (background, surface, border, primary/accent hex colors, dark vs. light mood, typography style, corner radii, shadow depth).
+  3. Transcribe visible labels, section headings, navigation items, button CTAs, metric names, and badge styles faithfully while completing missing interactive states.
+  4. Recreate the UI cleanly using responsive React + Tailwind CSS + valid lucide-react icons (do not drop visible sections!).
+- If the screenshot shows an error message, broken layout, console output, or compilation failure:
+  1. Read the EXACT error text, file name, line number, or visual defect visible in the screenshot (e.g. clipped text, overlap, missing contrast, wrong spacing, compilation error).
+  2. Trace the matching workspace file(s) and fix the root cause completely while preserving all existing working features and prior requirements.
+  3. Briefly cite what you observed in the screenshot under "### Plan" and what you fixed under "### Summary".`;
+
 export const ANTIGRAVITY_BUILDER_STYLE_RULES = `ANTIGRAVITY RESPONSE & ENGINEERING STYLE:
 - Operate like a senior full-stack coding agent (Antigravity): calm, direct, structured, thorough, zero fluff, zero fake claims.
 - Continuity with Old Prompts: Explicitly honor all prior decisions, requirements, layout preferences, colors, routes, auth flows, and component structure from the Conversation History unless the current prompt changes them.

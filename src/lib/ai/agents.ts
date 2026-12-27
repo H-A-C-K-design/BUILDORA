@@ -18,12 +18,14 @@ import { GEMINI_DEFAULT_MODEL, normalizeModelId } from "@/lib/ai/models";
 import {
   ANTIGRAVITY_BUILDER_STYLE_RULES,
   ANTIGRAVITY_PLANNER_INSTRUCTION,
+  SCREENSHOT_ANALYSIS_RULES,
   WEBSITE_DETAIL_SPEC,
   buildConversationHistoryContext,
   buildWorkspaceFilesContext,
   formatFinalAssistantResponse,
   type ConversationMessageLike,
 } from "@/lib/ai/prompt-context";
+import { isImageAttachment } from "@/lib/image-attachments";
 import {
   buildRepairPrompt,
   extractImportedSiblingPaths,
@@ -226,6 +228,8 @@ export async function* orchestrateBuildWorkflow(opts: {
     opts.prompt
   );
   const existingFilesContext = buildWorkspaceFilesContext(existingFiles, opts.prompt);
+  const imageAttachmentCount = (opts.attachments ?? []).filter((a) => isImageAttachment(a)).length;
+  const hasImageAttachments = imageAttachmentCount > 0;
   const requestedNorm = normalizeModelId(opts.requestedModel || project.preferred_model);
   let activeModel =
     requestedNorm.provider === "gemini" ? requestedNorm.model : GEMINI_DEFAULT_MODEL;
@@ -271,12 +275,14 @@ export async function* orchestrateBuildWorkflow(opts: {
       const plannerResp = await runTextModel({
         userId: opts.userId,
         requestedModel: activeModel,
-        systemInstruction: ANTIGRAVITY_PLANNER_INSTRUCTION,
+        systemInstruction: hasImageAttachments
+          ? `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${SCREENSHOT_ANALYSIS_RULES}`
+          : ANTIGRAVITY_PLANNER_INSTRUCTION,
         prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference}, Auth required: ${project.auth_required})
 
 Conversation History (previous prompts & turns to preserve continuity):
 ${conversationHistoryContext}
-
+${hasImageAttachments ? `\nAttached Screenshots: ${imageAttachmentCount} image(s) attached — inspect every screenshot carefully and capture its exact layout, colors, copy, or visible errors in summary, designSystem, sections, and interactions.\n` : ""}
 Current User Request:
 ${opts.prompt}
 
@@ -654,7 +660,7 @@ ${
     const systemPrompt = `You are the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
 ${ANTIGRAVITY_BUILDER_STYLE_RULES}
 
-${WEBSITE_DETAIL_SPEC}
+${hasImageAttachments ? `${SCREENSHOT_ANALYSIS_RULES}\n\n` : ""}${WEBSITE_DETAIL_SPEC}
 
 CRITICAL TECHNICAL & BUILD RULES:
 - For React/UI applications, ALWAYS output <buildora_file path="src/App.tsx" action="upsert"> FIRST before any other files, and ensure "src/App.tsx" exports a default React component (using React hooks, lucide-react icons, and Tailwind CSS utility classes) so the live sandboxed esbuild preview renders immediately.
@@ -677,7 +683,7 @@ ${conversationHistoryContext}
 
 Current User Request:
 ${opts.prompt}
-
+${hasImageAttachments ? `\nAttached Screenshots: ${imageAttachmentCount} image(s) attached — analyze every screenshot carefully and faithfully implement or fix what is shown.\n` : ""}
 Architecture Plan:
 ${JSON.stringify(plan, null, 2)}
 

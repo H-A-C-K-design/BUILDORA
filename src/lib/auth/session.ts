@@ -4,10 +4,12 @@ import { isFirebaseAdminConfigured } from "@/lib/env";
 import {
   ensureUserDocuments,
   syncUserCreditWindow,
+  syncUserImageQuotaWindow,
   type FirestoreProfile,
   type FirestoreUser,
 } from "@/lib/db/firestore-store";
 import { MAX_WINDOW_CREDITS } from "@/lib/credits";
+import { MAX_WINDOW_IMAGES } from "@/lib/image-quota";
 
 export const SESSION_COOKIE_NAME = "buildora_session";
 const SESSION_DURATION_MS = 1000 * 60 * 60 * 24 * 5; // 5 days (Firebase max 14 days)
@@ -26,6 +28,11 @@ export interface SessionUser {
   creditsResetAt: string;
   nextCreditResetAt: string | null;
   maxCredits: number;
+  imagesRemaining: number;
+  imagesUsed: number;
+  imagesResetAt: string;
+  nextImageResetAt: string | null;
+  maxImages: number;
 }
 
 export async function createSessionCookieFromIdToken(idToken: string): Promise<{
@@ -107,7 +114,10 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     const profile = profileSnap.data() as Omit<FirestoreProfile, "id"> | undefined;
     if (!user) return null;
 
-    const quota = await syncUserCreditWindow(uid, user);
+    const [quota, imageQuota] = await Promise.all([
+      syncUserCreditWindow(uid, user),
+      syncUserImageQuotaWindow(uid, user),
+    ]);
 
     return {
       id: uid,
@@ -123,6 +133,11 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       creditsResetAt: quota.creditsResetAt,
       nextCreditResetAt: quota.nextResetAt,
       maxCredits: MAX_WINDOW_CREDITS,
+      imagesRemaining: imageQuota.imagesRemaining,
+      imagesUsed: user.images_used ?? 0,
+      imagesResetAt: imageQuota.imagesResetAt,
+      nextImageResetAt: imageQuota.nextImageResetAt,
+      maxImages: MAX_WINDOW_IMAGES,
     };
   } catch {
     return null;

@@ -6,6 +6,11 @@ import {
   evaluateCreditWindow,
   MAX_WINDOW_CREDITS,
 } from "@/lib/credits";
+import {
+  consumeImagesInWindow,
+  evaluateImageQuotaWindow,
+  MAX_WINDOW_IMAGES,
+} from "@/lib/image-quota";
 
 export function nowIso(): string {
   return new Date().toISOString();
@@ -28,6 +33,9 @@ export interface FirestoreUser {
   credits_remaining: number;
   credits_used: number;
   credits_reset_at?: string | null;
+  images_remaining?: number;
+  images_used?: number;
+  images_reset_at?: string | null;
   email_verified: boolean;
   created_at: string;
   updated_at: string;
@@ -158,6 +166,9 @@ export async function ensureUserDocuments(opts: {
       credits_remaining: MAX_WINDOW_CREDITS,
       credits_used: 0,
       credits_reset_at: ts,
+      images_remaining: MAX_WINDOW_IMAGES,
+      images_used: 0,
+      images_reset_at: ts,
       email_verified: Boolean(opts.emailVerified),
       created_at: ts,
       updated_at: ts,
@@ -168,6 +179,10 @@ export async function ensureUserDocuments(opts: {
       creditsRemaining: existing.credits_remaining,
       creditsResetAt: existing.credits_reset_at ?? null,
     });
+    const imageQuota = evaluateImageQuotaWindow({
+      imagesRemaining: existing.images_remaining,
+      imagesResetAt: existing.images_reset_at ?? null,
+    });
     const updates: Record<string, unknown> = {};
     if (opts.emailVerified && !existing.email_verified) {
       updates.email_verified = true;
@@ -175,6 +190,10 @@ export async function ensureUserDocuments(opts: {
     if (quota.changed) {
       updates.credits_remaining = quota.creditsRemaining;
       updates.credits_reset_at = quota.creditsResetAt;
+    }
+    if (imageQuota.changed) {
+      updates.images_remaining = imageQuota.imagesRemaining;
+      updates.images_reset_at = imageQuota.imagesResetAt;
     }
     if (Object.keys(updates).length > 0) {
       updates.updated_at = ts;
@@ -408,6 +427,92 @@ export async function syncUserCreditWindow(
     creditsResetAt: quota.creditsResetAt,
     nextResetAt: quota.nextResetAt,
   };
+}
+
+export async function syncUserImageQuotaWindow(
+  userId: string,
+  userData: Partial<FirestoreUser>
+): Promise<{
+  imagesRemaining: number;
+  imagesResetAt: string;
+  nextImageResetAt: string | null;
+}> {
+  const quota = evaluateImageQuotaWindow({
+    imagesRemaining: userData.images_remaining,
+    imagesResetAt: userData.images_reset_at ?? null,
+  });
+  if (quota.changed) {
+    const db = getAdminDb();
+    await db
+      .collection("users")
+      .doc(userId)
+      .update({
+        images_remaining: quota.imagesRemaining,
+        images_reset_at: quota.imagesResetAt,
+        updated_at: nowIso(),
+      })
+      .catch(() => {});
+  }
+  return {
+    imagesRemaining: quota.imagesRemaining,
+    imagesResetAt: quota.imagesResetAt,
+    nextImageResetAt: quota.nextResetAt,
+  };
+}
+
+export async function reserveUserImageQuota(
+  userId: string,
+  imageCount: number
+): Promise<{
+  allowed: boolean;
+  imagesRemaining: number;
+  nextImageResetAt: string | null;
+}> {
+  if (imageCount <= 0) {
+    return { allowed: true, imagesRemaining: MAX_WINDOW_IMAGES, nextImageResetAt: null };
+  }
+  const db = getAdminDb();
+  const userRef = db.collection("users").doc(userId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    const data = (snap.exists ? snap.data() : {}) as Partial<FirestoreUser>;
+    const result = consumeImagesInWindow({
+      imagesRemaining: data.images_remaining,
+      imagesResetAt: data.images_reset_at ?? null,
+      count: imageCount,
+    });
+    if (!result.allowed) {
+      if (snap.exists) {
+        const evaluated = evaluateImageQuotaWindow({
+          imagesRemaining: data.images_remaining,
+          imagesResetAt: data.images_reset_at ?? null,
+        });
+        if (evaluated.changed) {
+          tx.update(userRef, {
+            images_remaining: evaluated.imagesRemaining,
+            images_reset_at: evaluated.imagesResetAt,
+            updated_at: nowIso(),
+          });
+        }
+      }
+      return {
+        allowed: false,
+        imagesRemaining: result.imagesRemaining,
+        nextImageResetAt: result.nextResetAt,
+      };
+    }
+    tx.update(userRef, {
+      images_remaining: result.imagesRemaining,
+      images_reset_at: result.imagesResetAt,
+      images_used: FieldValue.increment(result.consumed),
+      updated_at: nowIso(),
+    });
+    return {
+      allowed: true,
+      imagesRemaining: result.imagesRemaining,
+      nextImageResetAt: result.nextResetAt,
+    };
+  });
 }
 
 export async function recordAiUsage(opts: {

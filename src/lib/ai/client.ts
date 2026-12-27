@@ -19,6 +19,11 @@ import {
   LocalLlmRuntimeError,
 } from "@/lib/ai/local-runtime";
 import { resolveUserGpuTunnel } from "@/lib/ai/gpu-tunnel";
+import {
+  isImageAttachment,
+  normalizeImageMimeType,
+  stripDataUrlPrefix,
+} from "@/lib/image-attachments";
 
 export {
   ALLOWED_GEMINI_MODELS,
@@ -182,17 +187,25 @@ function buildGeminiInteractionPayload(opts: {
   stream?: boolean;
 }): Record<string, unknown> {
   const inputParts: Array<Record<string, unknown>> = [{ type: "text", text: opts.prompt }];
+  let imageIndex = 0;
   for (const att of opts.attachments ?? []) {
     if (att.textContent) {
       inputParts.push({
         type: "text",
         text: `\n--- Attached file (${att.name}) ---\n${att.textContent}\n`,
       });
-    } else if (att.base64Data && att.mimeType.startsWith("image/")) {
+    } else if (isImageAttachment(att) && att.base64Data) {
+      const cleanData = stripDataUrlPrefix(att.base64Data);
+      if (!cleanData) continue;
+      imageIndex += 1;
+      inputParts.push({
+        type: "text",
+        text: `\n[Attached Screenshot ${imageIndex}: ${att.name}]`,
+      });
       inputParts.push({
         type: "image",
-        mime_type: att.mimeType,
-        data: att.base64Data,
+        mime_type: normalizeImageMimeType(att.mimeType),
+        data: cleanData,
       });
     }
   }
@@ -308,15 +321,15 @@ async function invokeAnthropicOnce(opts: {
         type: "text",
         text: `\n--- Attached file: ${att.name} ---\n${att.textContent}\n`,
       });
-    } else if (att.base64Data && att.mimeType.startsWith("image/")) {
-      const normalizedMime =
-        att.mimeType.toLowerCase() === "image/jpg" ? "image/jpeg" : att.mimeType;
+    } else if (isImageAttachment(att) && att.base64Data) {
+      const cleanData = stripDataUrlPrefix(att.base64Data);
+      if (!cleanData) continue;
       contentBlocks.push({
         type: "image",
         source: {
           type: "base64",
-          media_type: normalizedMime,
-          data: att.base64Data,
+          media_type: normalizeImageMimeType(att.mimeType),
+          data: cleanData,
         },
       });
     }
@@ -403,10 +416,12 @@ async function invokeOpenAiOnce(opts: {
         type: "text",
         text: `\n--- Attached file: ${att.name} ---\n${att.textContent}\n`,
       });
-    } else if (att.base64Data && att.mimeType.startsWith("image/")) {
+    } else if (isImageAttachment(att) && att.base64Data) {
+      const cleanData = stripDataUrlPrefix(att.base64Data);
+      if (!cleanData) continue;
       userContent.push({
         type: "image_url",
-        image_url: { url: `data:${att.mimeType};base64,${att.base64Data}` },
+        image_url: { url: `data:${normalizeImageMimeType(att.mimeType)};base64,${cleanData}` },
       });
     }
   }
@@ -937,6 +952,7 @@ export async function runTextModel(opts: {
   >();
   const failures: string[] = [];
 
+  const hasImageInputs = (opts.attachments ?? []).some((att) => isImageAttachment(att));
   const perAttemptTimeoutMs = opts.jsonSchema ? DEFAULT_JSON_TIMEOUT_MS : DEFAULT_TEXT_TIMEOUT_MS;
 
   for (const candidateModel of candidates) {
@@ -945,6 +961,9 @@ export async function runTextModel(opts: {
     }
     const { provider, model } = normalizeModelId(candidateModel);
     if (exhaustedProviders.has(provider)) {
+      continue;
+    }
+    if (hasImageInputs && (provider === "opencode" || provider === "custom")) {
       continue;
     }
 
@@ -1093,12 +1112,17 @@ export async function* streamTextModel(opts: {
     };
   };
 
+  const hasImageInputs = (opts.attachments ?? []).some((att) => isImageAttachment(att));
+
   for (const candidateModel of candidates) {
     if (opts.signal?.aborted) {
       throw new Error("ABORTED_BY_USER");
     }
     const { provider, model } = normalizeModelId(candidateModel);
     if (exhaustedProviders.has(provider)) {
+      continue;
+    }
+    if (hasImageInputs && (provider === "opencode" || provider === "custom")) {
       continue;
     }
 

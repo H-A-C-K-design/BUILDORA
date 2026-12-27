@@ -15,11 +15,25 @@ import {
   Rocket,
   AlertCircle,
   Paperclip,
+  Image as ImageIcon,
   Loader2,
   ExternalLink,
   Code2,
 } from "lucide-react";
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
+import {
+  DEFAULT_IMAGE_PROMPT,
+  extractImagesFromClipboard,
+  isImageAttachment,
+  MAX_IMAGES_PER_PROMPT,
+  processImageFileForPrompt,
+  type AttachmentPayload,
+} from "@/lib/image-attachments";
+import {
+  formatImageQuotaExhaustedMessage,
+  MAX_WINDOW_IMAGES,
+} from "@/lib/image-quota";
+import ImageAttachmentTray from "@/components/dashboard/ImageAttachmentTray";
 import {
   CountUpMetric,
   Reveal,
@@ -29,7 +43,14 @@ import BuildoraLogo from "@/components/BuildoraLogo";
 import { useDashboardReveal } from "@/components/dashboard/DashboardRevealContext";
 
 interface OverviewData {
-  user: { fullName: string; email: string; creditsRemaining: number };
+  user: {
+    fullName: string;
+    email: string;
+    creditsRemaining: number;
+    imagesRemaining?: number;
+    maxImages?: number;
+    nextImageResetAt?: string | null;
+  };
   env: {
     databaseConfigured: boolean;
     geminiConfigured: boolean;
@@ -97,6 +118,7 @@ export default function DashboardOverviewPage() {
   const [localhostMap, setLocalhostMap] = useState<Map<string, LocalhostSummary>>(new Map());
 
   const [quickPrompt, setQuickPrompt] = useState("");
+  const [quickAttachments, setQuickAttachments] = useState<AttachmentPayload[]>([]);
   const [selectedFramework, setSelectedFramework] = useState("Next.js (TypeScript)");
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
@@ -126,9 +148,52 @@ export default function DashboardOverviewPage() {
       .catch(() => {});
   }, []);
 
+  const imagesRemaining = data?.user.imagesRemaining ?? MAX_WINDOW_IMAGES;
+  const maxImages = data?.user.maxImages ?? MAX_WINDOW_IMAGES;
+  const nextImageResetAt = data?.user.nextImageResetAt ?? null;
+
+  const stageQuickImages = async (files: File[]) => {
+    if (files.length === 0) return;
+    setCreateError(null);
+    const stagedImgCount = quickAttachments.filter(isImageAttachment).length;
+    const allowedSlots = Math.min(imagesRemaining, MAX_IMAGES_PER_PROMPT) - stagedImgCount;
+    if (allowedSlots <= 0) {
+      setCreateError(
+        formatImageQuotaExhaustedMessage({
+          imagesRemaining,
+          requestedCount: stagedImgCount + files.length,
+          nextResetAt: nextImageResetAt,
+        })
+      );
+      return;
+    }
+    const slice = files.slice(0, allowedSlots);
+    const added: AttachmentPayload[] = [];
+    for (let i = 0; i < slice.length; i += 1) {
+      try {
+        added.push(await processImageFileForPrompt(slice[i], stagedImgCount + i + 1));
+      } catch (err) {
+        setCreateError(err instanceof Error ? err.message : "Failed to process image.");
+      }
+    }
+    if (added.length > 0) {
+      setQuickAttachments((prev) => [...prev, ...added]);
+    }
+    if (files.length > slice.length) {
+      setCreateError(
+        formatImageQuotaExhaustedMessage({
+          imagesRemaining,
+          requestedCount: stagedImgCount + files.length,
+          nextResetAt: nextImageResetAt,
+        })
+      );
+    }
+  };
+
   const handleQuickCreateAndBuild = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const prompt = quickPrompt.trim();
+    const hasImages = quickAttachments.some(isImageAttachment);
+    const prompt = quickPrompt.trim() || (hasImages ? DEFAULT_IMAGE_PROMPT : "");
     if (!prompt || creating || creatingRef.current) return;
     creatingRef.current = true;
     setCreating(true);
@@ -173,7 +238,18 @@ export default function DashboardOverviewPage() {
       }
       if (typeof window !== "undefined") {
         sessionStorage.setItem(`buildora:autostart:${json.project.id}`, prompt);
+        if (quickAttachments.length > 0) {
+          try {
+            sessionStorage.setItem(
+              `buildora:autostart-attachments:${json.project.id}`,
+              JSON.stringify(quickAttachments)
+            );
+          } catch {
+            // If browser sessionStorage quota is tight, user can re-paste in studio
+          }
+        }
       }
+      setQuickAttachments([]);
       router.push(`/dashboard/projects/${json.project.id}/builder`);
     } catch {
       setCreateError("Network error initializing project.");
@@ -334,23 +410,77 @@ export default function DashboardOverviewPage() {
                 {createError && (
                   <p className="text-xs text-rose-600 mb-2 px-1">{createError}</p>
                 )}
-                <div className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] focus-within:bg-white focus-within:border-[#9CA3AF] p-3.5 shadow-xs transition-all space-y-3">
+                <div
+                  className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] focus-within:bg-white focus-within:border-[#9CA3AF] p-3.5 shadow-xs transition-all space-y-3"
+                  onDragOver={(e) => {
+                    if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    const dropped = Array.from(e.dataTransfer?.files ?? []).filter((f) =>
+                      f.type.startsWith("image/")
+                    );
+                    if (dropped.length > 0) {
+                      e.preventDefault();
+                      void stageQuickImages(dropped);
+                    }
+                  }}
+                >
+                  <ImageAttachmentTray
+                    attachments={quickAttachments}
+                    onRemove={(idx) =>
+                      setQuickAttachments((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    imagesRemaining={imagesRemaining}
+                    maxImages={maxImages}
+                    nextImageResetAt={nextImageResetAt}
+                    compact
+                  />
+
                   <textarea
                     rows={2}
                     value={quickPrompt}
                     onChange={(e) => setQuickPrompt(e.target.value)}
+                    onPaste={(e) => {
+                      const pastedImages = extractImagesFromClipboard(e.clipboardData);
+                      if (pastedImages.length > 0) {
+                        e.preventDefault();
+                        void stageQuickImages(pastedImages);
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
                         void handleQuickCreateAndBuild();
                       }
                     }}
-                    placeholder="Initiate a build prompt or describe the website you want Buildora AI to generate and run on localhost..."
+                    placeholder="Describe the website to build, or press Ctrl+V to paste a screenshot (up to 10 images per 16h window)..."
                     className="w-full bg-transparent text-xs text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-none"
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div className="flex flex-wrap items-center gap-2">
+                      <label
+                        className={`inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] px-3 py-1.5 text-[11px] font-medium text-[#374151] transition-colors ${
+                          imagesRemaining <= 0 ? "opacity-45 cursor-not-allowed" : "cursor-pointer"
+                        }`}
+                        title="Upload or paste screenshots (max 10 images; resets 16h after reaching 0)"
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        <span>Screenshot</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          multiple
+                          disabled={imagesRemaining <= 0}
+                          className="hidden"
+                          onChange={(e) => {
+                            const picked = Array.from(e.target.files ?? []);
+                            if (picked.length > 0) void stageQuickImages(picked);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+
                       <Link
                         href="/dashboard/projects/new"
                         className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] px-3 py-1.5 text-[11px] font-medium text-[#374151] transition-colors"
@@ -373,7 +503,7 @@ export default function DashboardOverviewPage() {
 
                     <button
                       type="submit"
-                      disabled={!quickPrompt.trim() || creating}
+                      disabled={(!quickPrompt.trim() && quickAttachments.length === 0) || creating}
                       className="w-9 h-9 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-35 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
                       title="Create project, generate with AI & run on localhost"
                     >

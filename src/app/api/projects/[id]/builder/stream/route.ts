@@ -1,13 +1,22 @@
 import { z } from "zod";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { nowIso, type FirestoreConversation } from "@/lib/db/firestore-store";
+import { nowIso, reserveUserImageQuota, type FirestoreConversation } from "@/lib/db/firestore-store";
 import { handleApiError, jsonError } from "@/lib/api/responses";
 import { orchestrateBuildWorkflow, type AgentName } from "@/lib/ai/agents";
 import { AiConfigurationError } from "@/lib/ai/client";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { redactSecretsInText } from "@/lib/security/scanner";
 import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
+import {
+  formatImageQuotaExhaustedMessage,
+  MAX_WINDOW_IMAGES,
+} from "@/lib/image-quota";
+import {
+  isImageAttachment,
+  normalizeImageMimeType,
+  stripDataUrlPrefix,
+} from "@/lib/image-attachments";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -33,10 +42,10 @@ const streamSchema = z.object({
         name: z.string().trim().min(1).max(120),
         mimeType: z.string().regex(ALLOWED_ATTACHMENT_MIME_RE, "Unsupported attachment MIME type"),
         textContent: z.string().max(60_000).optional(),
-        base64Data: z.string().max(2_000_000).optional(),
+        base64Data: z.string().max(4_000_000).optional(),
       })
     )
-    .max(5, "Maximum 5 attachments per prompt")
+    .max(MAX_WINDOW_IMAGES, `Maximum ${MAX_WINDOW_IMAGES} attachments per prompt`)
     .optional(),
 });
 
@@ -69,13 +78,42 @@ export async function POST(
       return jsonError("Conversation not found", 404);
     }
 
+    const sanitizedAttachments = (body.attachments ?? []).map((a) => {
+      const normalizedMime = a.mimeType.toLowerCase().startsWith("image/")
+        ? normalizeImageMimeType(a.mimeType)
+        : a.mimeType;
+      return {
+        name: a.name,
+        mimeType: normalizedMime,
+        ...(a.textContent !== undefined ? { textContent: a.textContent } : {}),
+        ...(a.base64Data !== undefined
+          ? { base64Data: stripDataUrlPrefix(a.base64Data) }
+          : {}),
+      };
+    });
+
+    const imageCount = sanitizedAttachments.filter((a) => isImageAttachment(a)).length;
+    if (imageCount > 0) {
+      const reservation = await reserveUserImageQuota(user.id, imageCount);
+      if (!reservation.allowed) {
+        return jsonError(
+          formatImageQuotaExhaustedMessage({
+            imagesRemaining: reservation.imagesRemaining,
+            requestedCount: imageCount,
+            nextResetAt: reservation.nextImageResetAt,
+          }),
+          429
+        );
+      }
+    }
+
     await db.collection("messages").add({
       conversation_id: convDoc.id,
       project_id: projectId,
       user_id: user.id,
       role: "user",
       content: body.prompt,
-      attachments: (body.attachments ?? []).map((a) => ({
+      attachments: sanitizedAttachments.map((a) => ({
         name: a.name,
         mimeType: a.mimeType,
       })),
@@ -109,7 +147,7 @@ export async function POST(
             prompt: body.prompt,
             requestedModel: body.model,
             allowFailover: body.allowFailover,
-            attachments: body.attachments,
+            attachments: sanitizedAttachments,
             previousInteractionId: conv.last_interaction_id,
             onlyAgent: body.onlyAgent as AgentName | undefined,
             signal: req.signal,

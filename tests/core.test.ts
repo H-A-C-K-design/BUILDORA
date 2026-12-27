@@ -59,11 +59,25 @@ import {
 } from "../src/lib/ai/code-repair.ts";
 import {
   ANTIGRAVITY_PLANNER_INSTRUCTION,
+  SCREENSHOT_ANALYSIS_RULES,
   WEBSITE_DETAIL_SPEC,
   buildConversationHistoryContext,
   buildWorkspaceFilesContext,
   formatFinalAssistantResponse,
 } from "../src/lib/ai/prompt-context.ts";
+import {
+  consumeImagesInWindow,
+  evaluateImageQuotaWindow,
+  formatImageQuotaExhaustedMessage,
+  IMAGE_RESET_WINDOW_MS,
+  MAX_WINDOW_IMAGES,
+} from "../src/lib/image-quota.ts";
+import {
+  isAllowedImageMimeType,
+  isImageAttachment,
+  normalizeImageMimeType,
+  stripDataUrlPrefix,
+} from "../src/lib/image-attachments.ts";
 import {
   checkAccountLockout,
   checkRateLimit,
@@ -840,4 +854,83 @@ test("Website detailing blueprint enforces modular architecture, design system, 
   assert.equal(WEBSITE_DETAIL_SPEC.includes("prefers-reduced-motion"), true);
   assert.equal(WEBSITE_DETAIL_SPEC.includes("ZERO \"Lorem ipsum\""), true);
   assert.equal(WEBSITE_DETAIL_SPEC.includes("Escape-key dismissal"), true);
+});
+
+test("Image quota enforces 10 images and resets 16 hours after completion", () => {
+  const t0 = Date.parse("2026-12-27T10:00:00.000Z");
+  const initial = evaluateImageQuotaWindow({ nowMs: t0 });
+  assert.equal(initial.imagesRemaining, MAX_WINDOW_IMAGES);
+  assert.equal(initial.nextResetAt, null);
+
+  // Consuming 6 images leaves 4 remaining without locking the 16-hour cooldown yet
+  const part1 = consumeImagesInWindow({
+    imagesRemaining: initial.imagesRemaining,
+    imagesResetAt: initial.imagesResetAt,
+    count: 6,
+    nowMs: t0,
+  });
+  assert.equal(part1.allowed, true);
+  assert.equal(part1.imagesRemaining, 4);
+  assert.equal(part1.nextResetAt, null);
+
+  // Trying to consume 5 when only 4 remain must fail without mutating
+  const over = consumeImagesInWindow({
+    imagesRemaining: part1.imagesRemaining,
+    imagesResetAt: part1.imagesResetAt,
+    count: 5,
+    nowMs: t0 + 1000,
+  });
+  assert.equal(over.allowed, false);
+  assert.equal(over.imagesRemaining, 4);
+
+  // Completing the remaining 4 images (total 10) starts the 16-hour reset timer
+  const completedAt = t0 + 60_000;
+  const full = consumeImagesInWindow({
+    imagesRemaining: part1.imagesRemaining,
+    imagesResetAt: part1.imagesResetAt,
+    count: 4,
+    nowMs: completedAt,
+  });
+  assert.equal(full.allowed, true);
+  assert.equal(full.imagesRemaining, 0);
+  assert.equal(
+    full.nextResetAt,
+    new Date(completedAt + IMAGE_RESET_WINDOW_MS).toISOString()
+  );
+
+  // Still locked before 16 hours elapse
+  const beforeReset = evaluateImageQuotaWindow({
+    imagesRemaining: 0,
+    imagesResetAt: full.imagesResetAt,
+    nowMs: completedAt + IMAGE_RESET_WINDOW_MS - 60_000,
+  });
+  assert.equal(beforeReset.imagesRemaining, 0);
+  assert.equal(
+    formatImageQuotaExhaustedMessage({
+      imagesRemaining: 0,
+      requestedCount: 1,
+      nextResetAt: beforeReset.nextResetAt,
+    }).includes("16 hours"),
+    true
+  );
+
+  // Automatically resets back to 10 after 16 hours
+  const afterReset = evaluateImageQuotaWindow({
+    imagesRemaining: 0,
+    imagesResetAt: full.imagesResetAt,
+    nowMs: completedAt + IMAGE_RESET_WINDOW_MS,
+  });
+  assert.equal(afterReset.imagesRemaining, MAX_WINDOW_IMAGES);
+  assert.equal(afterReset.nextResetAt, null);
+});
+
+test("Screenshot attachment helpers normalize MIME, strip data URLs, and include vision rules", () => {
+  assert.equal(normalizeImageMimeType("image/jpg"), "image/jpeg");
+  assert.equal(isAllowedImageMimeType("image/jpg"), true);
+  assert.equal(isAllowedImageMimeType("image/svg+xml"), false);
+  assert.equal(stripDataUrlPrefix("data:image/png;base64, abc\n123 "), "abc123");
+  assert.equal(isImageAttachment({ mimeType: "image/png", base64Data: "abc" }), true);
+  assert.equal(isImageAttachment({ mimeType: "image/svg+xml", base64Data: "abc" }), false);
+  assert.equal(SCREENSHOT_ANALYSIS_RULES.includes("UI design, website, wireframe"), true);
+  assert.equal(SCREENSHOT_ANALYSIS_RULES.includes("error message, broken layout"), true);
 });
