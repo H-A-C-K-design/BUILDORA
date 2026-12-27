@@ -50,6 +50,13 @@ import {
   assertSafeExternalPgUrl,
 } from "../src/lib/security/network.ts";
 import {
+  buildAutoFixUserPrompt,
+  buildRepairPrompt,
+  extractImportedSiblingPaths,
+  extractRepairedFileCode,
+  groupErrorsByFile,
+} from "../src/lib/ai/code-repair.ts";
+import {
   buildConversationHistoryContext,
   buildWorkspaceFilesContext,
   formatFinalAssistantResponse,
@@ -733,4 +740,55 @@ test("Prompt context preserves old conversation turns, prioritizes mentioned fil
   assert.equal(formatted.includes("`src/App.tsx`"), true);
   assert.equal(formatted.includes("Compiled cleanly (3 files)."), true);
   assert.equal(formatted.includes("0 findings."), true);
+});
+
+test("Code repair helpers group errors, discover siblings, extract clean code, and build auto-fix prompt", () => {
+  const files = [
+    {
+      path: "src/App.tsx",
+      language: "typescript",
+      content: `import React from "react";\nimport { Header } from "./components/Header";\nexport default function App() { return <Header />; }`,
+    },
+    {
+      path: "src/components/Header.tsx",
+      language: "typescript",
+      content: `export default function Header() { return <header>Hi</header>; }`,
+    },
+  ];
+  const groups = groupErrorsByFile(
+    [
+      { file: "virtual:src/App.tsx", line: 2, text: "No matching export named Header" },
+      { file: "virtual:src/App.tsx", line: 2, text: "No matching export named Header" },
+      { file: "src/components/Header.tsx", line: 1, text: "Unexpected token" },
+    ],
+    files
+  );
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].file.path, "src/App.tsx");
+  assert.equal(groups[0].errors.length, 1);
+
+  const siblings = extractImportedSiblingPaths(files[0], files);
+  assert.equal(siblings.length, 1);
+  assert.equal(siblings[0].path, "src/components/Header.tsx");
+
+  const repairPrompt = buildRepairPrompt({
+    projectName: "Shop",
+    targetFile: files[0],
+    errors: groups[0].errors,
+    relatedFiles: siblings,
+    conversationHistoryContext: "Keep dark navbar",
+  });
+  assert.equal(repairPrompt.includes("src/components/Header.tsx"), true);
+  assert.equal(repairPrompt.includes("Keep dark navbar"), true);
+
+  const extracted = extractRepairedFileCode(
+    `<buildora_file path="src/App.tsx" action="upsert">\n\`\`\`tsx\nexport default function App() { return null; }\n\`\`\`\n</buildora_file>`
+  );
+  assert.equal(extracted, "export default function App() { return null; }");
+
+  const fixPrompt = buildAutoFixUserPrompt("Google is not exported", [
+    { file: "src/App.tsx", line: 3, text: "Invalid lucide-react export" },
+  ]);
+  assert.equal(fixPrompt.includes("Runtime Error: Google is not exported"), true);
+  assert.equal(fixPrompt.includes("src/App.tsx:3"), true);
 });

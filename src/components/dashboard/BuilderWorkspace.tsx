@@ -38,6 +38,7 @@ import {
   PanelTopOpen,
 } from "lucide-react";
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
+import { buildAutoFixUserPrompt } from "@/lib/ai/code-repair";
 import {
   configureMonacoDefaults,
   getMonacoLanguage,
@@ -1198,13 +1199,28 @@ export default function BuilderWorkspace({
             )}
 
             {(visibleCompileErrors.length > 0 || runtimeError) && (
-              <div className="bg-rose-600 text-white px-3 py-2 text-[11px] font-mono space-y-1 max-h-28 overflow-y-auto">
-                {runtimeError && <p>Runtime Error: {runtimeError}</p>}
-                {visibleCompileErrors.map((err, idx) => (
-                  <p key={idx}>
-                    {err.file}:{err.line} — {err.text}
-                  </p>
-                ))}
+              <div className="bg-rose-600 text-white px-3 py-2 text-[11px] font-mono flex items-start justify-between gap-2 max-h-32 overflow-y-auto">
+                <div className="space-y-1 min-w-0">
+                  {runtimeError && <p>Runtime Error: {runtimeError}</p>}
+                  {visibleCompileErrors.map((err, idx) => (
+                    <p key={idx}>
+                      {err.file}:{err.line} — {err.text}
+                    </p>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={!conversationId || streaming}
+                  onClick={() => {
+                    const fixPrompt = buildAutoFixUserPrompt(runtimeError, visibleCompileErrors);
+                    setRuntimeError(null);
+                    setMobilePane("chat");
+                    void sendPrompt(fixPrompt);
+                  }}
+                  className="shrink-0 rounded-full bg-white text-rose-700 hover:bg-rose-50 disabled:opacity-50 px-3 py-1 font-sans text-[10px] font-semibold cursor-pointer"
+                >
+                  {streaming ? "Fixing..." : "Auto-Fix with AI"}
+                </button>
               </div>
             )}
 

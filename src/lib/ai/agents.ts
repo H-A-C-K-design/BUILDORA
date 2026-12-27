@@ -23,7 +23,17 @@ import {
   formatFinalAssistantResponse,
   type ConversationMessageLike,
 } from "@/lib/ai/prompt-context";
-import { bundleProjectPreview, repairLucideImports } from "@/lib/preview/bundler";
+import {
+  buildRepairPrompt,
+  extractImportedSiblingPaths,
+  extractRepairedFileCode,
+  groupErrorsByFile,
+} from "@/lib/ai/code-repair";
+import {
+  bundleProjectPreview,
+  repairLucideImports,
+  validateLucideImports,
+} from "@/lib/preview/bundler";
 import {
   computeOverallRisk,
   redactSecretsInText,
@@ -975,13 +985,13 @@ ${existingFilesContext}`;
   }
 
   const currentFilesRaw = await listProjectFiles(opts.projectId, opts.userId);
-  const currentFiles: ProjectFileInput[] = currentFilesRaw.map((f) => ({
+  let currentFiles: ProjectFileInput[] = currentFilesRaw.map((f) => ({
     path: f.path,
     language: f.language,
     content: f.content,
   }));
 
-  // STEP 5: TESTING AGENT
+  // STEP 5: TESTING AGENT (MULTI-PASS AI SELF-HEALING + ACCURACY VALIDATION)
   if (!opts.onlyAgent || opts.onlyAgent === "Testing") {
     const t0 = Date.now();
     const taskId = await recordAgentTask({
@@ -1002,42 +1012,53 @@ ${existingFilesContext}`;
       },
     };
 
+    const MAX_REPAIR_PASSES = 3;
+    let totalAutoFixes = 0;
+    const autoFixedPaths = new Set<string>();
+
     let bundleResult = await bundleProjectPreview(currentFiles, project.name);
+    let strictLucideErrors = validateLucideImports(currentFiles);
 
-    // Self-healing auto-repair pass: if generated TSX truncated or has syntax errors (e.g. Unexpected end of file),
-    // repair the broken file once before reporting failure.
-    if (
-      !bundleResult.success &&
-      bundleResult.errors.length > 0 &&
+    for (
+      let pass = 1;
+      pass <= MAX_REPAIR_PASSES &&
+      (!bundleResult.success || strictLucideErrors.length > 0) &&
       !opts.signal?.aborted &&
-      !opts.onlyAgent
+      !opts.onlyAgent;
+      pass += 1
     ) {
-      const targetErr = bundleResult.errors[0];
-      const normalizedErrFile = targetErr.file.replace(/^virtual:/, "");
-      const brokenFile =
-        currentFiles.find((f) => f.path === normalizedErrFile) ||
-        currentFiles.find((f) => f.path === "src/App.tsx");
+      const combinedErrors = [...bundleResult.errors, ...strictLucideErrors];
+      const fileGroups = groupErrorsByFile(combinedErrors, currentFiles).slice(0, 3);
+      if (fileGroups.length === 0) break;
 
-      if (brokenFile) {
+      let updatedInPass = false;
+      for (const group of fileGroups) {
+        if (opts.signal?.aborted) break;
+        const brokenFile = group.file;
+        const firstErr = group.errors[0];
         yield {
           type: "agent.status",
           data: {
             agent: "Testing",
             status: "running",
-            summary: `Auto-repairing compile error in ${brokenFile.path} (${targetErr.text})...`,
+            summary: `Auto-fix pass ${pass}/${MAX_REPAIR_PASSES}: repairing ${group.errors.length} error(s) in ${brokenFile.path} (${firstErr?.text ?? "compile error"})...`,
           },
         };
+
         try {
+          const relatedFiles = extractImportedSiblingPaths(brokenFile, currentFiles, 4);
           const repairResp = await runTextModel({
             userId: opts.userId,
             requestedModel: activeModel,
             systemInstruction:
-              "You are the Buildora Code Repair Engine. Fix compilation errors or truncated JSX/TSX endings and output ONLY a single <buildora_file path=\"...\" action=\"upsert\">...</buildora_file> tag with the complete, valid file code.",
-            prompt: `Project: ${project.name}
-Compile Error: ${brokenFile.path}:${targetErr.line} - ${targetErr.text}
-
-Broken Source File (${brokenFile.path}):
-${brokenFile.content.slice(0, 28_000)}`,
+              "You are the Buildora AI Code Repair & Accuracy Engine. Fix ALL listed compile, TypeScript, JSX, missing-import, named/default export mismatch, and invalid lucide-react icon errors while preserving existing design and functionality from Conversation Context. Use only real lucide-react icon names. Output ONLY a single <buildora_file path=\"...\" action=\"upsert\">...</buildora_file> tag with the complete, valid file code (zero markdown prose outside the tag, zero TODOs).",
+            prompt: buildRepairPrompt({
+              projectName: project.name,
+              targetFile: brokenFile,
+              errors: group.errors,
+              relatedFiles,
+              conversationHistoryContext,
+            }),
             allowFailover: opts.allowFailover,
             geminiOnly: true,
             includeOpenCode,
@@ -1045,16 +1066,26 @@ ${brokenFile.content.slice(0, 28_000)}`,
             signal: opts.signal,
           });
           totalTokensUsed += repairResp.totalTokens;
-          const repairMatch = repairResp.text.match(
-            /<buildora_file\b[^>]*>([\s\S]*?)(?:<\/buildora_file>|$)/i
-          );
-          let repairedCode = (repairMatch ? repairMatch[1] : repairResp.text)
-            .replace(/^\r?\n/, "")
-            .replace(/\r?\n$/, "");
-          const fenceMatch = repairedCode.match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
-          if (fenceMatch) repairedCode = fenceMatch[1];
+          if (repairResp.switchedFrom) {
+            yield {
+              type: "model.switched",
+              data: {
+                from: repairResp.switchedFrom,
+                to: repairResp.modelUsed,
+                reason: repairResp.switchReason ?? "Primary model failed; auto-switched during repair.",
+                agent: "Testing",
+              },
+            };
+          }
+          activeModel = repairResp.modelUsed;
+          finalModelUsed = repairResp.modelUsed;
 
-          if (repairedCode.trim().length > 20) {
+          let repairedCode = extractRepairedFileCode(repairResp.text);
+          if (/\.(tsx|ts|jsx|js)$/i.test(brokenFile.path)) {
+            repairedCode = repairLucideImports(repairedCode).code;
+          }
+
+          if (repairedCode.trim().length > 20 && repairedCode !== brokenFile.content) {
             await upsertProjectFile({
               projectId: opts.projectId,
               userId: opts.userId,
@@ -1062,6 +1093,15 @@ ${brokenFile.content.slice(0, 28_000)}`,
               language: detectLanguageFromPath(brokenFile.path),
               content: repairedCode,
             });
+            currentFiles = currentFiles.map((f) =>
+              f.path === brokenFile.path ? { ...f, content: repairedCode } : f
+            );
+            autoFixedPaths.add(brokenFile.path);
+            if (!finalChangedPaths.includes(brokenFile.path)) {
+              finalChangedPaths.push(brokenFile.path);
+            }
+            totalAutoFixes += group.errors.length;
+            updatedInPass = true;
             yield {
               type: "file.updated",
               data: {
@@ -1070,20 +1110,41 @@ ${brokenFile.content.slice(0, 28_000)}`,
                 action: "upsert",
               },
             };
-            const refreshedFiles = currentFiles.map((f) =>
-              f.path === brokenFile.path ? { ...f, content: repairedCode } : f
-            );
-            bundleResult = await bundleProjectPreview(refreshedFiles, project.name);
           }
         } catch {
-          // Keep original bundleResult if auto-repair could not run
+          // Continue cleanly to next file or keep existing diagnostics
         }
       }
+
+      if (!updatedInPass) break;
+      bundleResult = await bundleProjectPreview(currentFiles, project.name);
+      strictLucideErrors = validateLucideImports(currentFiles);
     }
 
-    const testSummary = bundleResult.success
-      ? `Compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
-      : `Detected ${bundleResult.errors.length} compile error(s) across ${bundleResult.fileCount} files.`;
+    if (autoFixedPaths.size > 0 && !opts.onlyAgent) {
+      const snap = await createProjectVersionSnapshot({
+        projectId: opts.projectId,
+        userId: opts.userId,
+        label: "AI Auto-Fix",
+        commitMessage: `Auto-repaired ${totalAutoFixes} error(s) across ${Array.from(autoFixedPaths).join(", ")}`.slice(0, 140),
+        snapshotType: "auto",
+      });
+      yield {
+        type: "version.created",
+        data: { versionNumber: snap.version_number, fileCount: snap.file_count },
+      };
+    }
+
+    const allTestErrors = [...bundleResult.errors, ...strictLucideErrors];
+    const testsPassed = bundleResult.success && allTestErrors.length === 0;
+    const remainingErrors = allTestErrors.length;
+    const testSummary = testsPassed
+      ? autoFixedPaths.size > 0
+        ? `Auto-fixed ${totalAutoFixes} error(s) in ${Array.from(autoFixedPaths).join(", ")}; compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
+        : `Compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
+      : `Detected ${remainingErrors} error(s) across ${bundleResult.fileCount} files${
+          autoFixedPaths.size > 0 ? ` after auto-repairing ${autoFixedPaths.size} file(s)` : ""
+        }.`;
     finalTestSummary = testSummary;
 
     await recordAgentTask({
@@ -1092,16 +1153,16 @@ ${brokenFile.content.slice(0, 28_000)}`,
       userId: opts.userId,
       conversationId: opts.conversationId,
       agentName: "Testing",
-      status: bundleResult.success ? "completed" : "failed",
+      status: testsPassed ? "completed" : "failed",
       summary: testSummary,
       output: {
-        success: bundleResult.success,
-        errors: bundleResult.errors,
+        success: testsPassed,
+        errors: allTestErrors,
         warnings: bundleResult.warnings,
       },
-      errorMessage: bundleResult.success
+      errorMessage: testsPassed
         ? undefined
-        : bundleResult.errors.map((e) => e.text).join("; "),
+        : allTestErrors.map((e) => e.text).join("; "),
       durationMs: Date.now() - t0,
       existingTaskId: taskId,
     });
@@ -1109,8 +1170,8 @@ ${brokenFile.content.slice(0, 28_000)}`,
     yield {
       type: "test.result",
       data: {
-        success: bundleResult.success,
-        errors: bundleResult.errors,
+        success: testsPassed,
+        errors: allTestErrors,
         warnings: bundleResult.warnings,
         summary: testSummary,
       },
@@ -1119,7 +1180,7 @@ ${brokenFile.content.slice(0, 28_000)}`,
       type: "agent.status",
       data: {
         agent: "Testing",
-        status: bundleResult.success ? "completed" : "failed",
+        status: testsPassed ? "completed" : "failed",
         summary: testSummary,
       },
     };
