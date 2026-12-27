@@ -122,6 +122,7 @@ export default function DashboardOverviewPage() {
   const [selectedFramework, setSelectedFramework] = useState("Next.js (TypeScript)");
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
+  const quickTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<"workspaces" | "activity">("workspaces");
   const [railSearch, setRailSearch] = useState("");
@@ -396,7 +397,7 @@ export default function DashboardOverviewPage() {
                   <p className="text-xs text-rose-600 mb-2 px-1">{createError}</p>
                 )}
                 <div
-                  className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] focus-within:bg-white focus-within:border-[#9CA3AF] p-3.5 shadow-xs transition-all space-y-3"
+                  className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] focus-within:bg-white focus-within:border-[#9CA3AF] p-4 shadow-xs transition-all space-y-3"
                   onDragOver={(e) => {
                     if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
                   }}
@@ -410,21 +411,15 @@ export default function DashboardOverviewPage() {
                     }
                   }}
                 >
-                  <ImageAttachmentTray
-                    attachments={quickAttachments}
-                    onRemove={(idx) =>
-                      setQuickAttachments((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                    imagesRemaining={imagesRemaining}
-                    maxImages={maxImages}
-                    nextImageResetAt={nextImageResetAt}
-                    compact
-                  />
-
                   <textarea
-                    rows={2}
+                    ref={quickTextareaRef}
+                    rows={5}
                     value={quickPrompt}
-                    onChange={(e) => setQuickPrompt(e.target.value)}
+                    onChange={(e) => {
+                      setQuickPrompt(e.target.value);
+                      e.target.style.height = "auto";
+                      e.target.style.height = `${Math.min(e.target.scrollHeight, 340)}px`;
+                    }}
                     onPaste={(e) => {
                       const pastedImages = extractImagesFromClipboard(e.clipboardData);
                       if (pastedImages.length > 0) {
@@ -439,8 +434,21 @@ export default function DashboardOverviewPage() {
                       }
                     }}
                     placeholder="Describe the website to build, or press Ctrl+V to paste a screenshot (up to 10 images per 16h window)..."
-                    className="w-full bg-transparent text-xs text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-none"
+                    className="w-full min-h-[120px] max-h-[340px] bg-transparent text-[13px] leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-y overflow-y-auto py-1"
                   />
+
+                  <div className="pt-1 border-t border-[#ECEEF1]">
+                    <ImageAttachmentTray
+                      attachments={quickAttachments}
+                      onRemove={(idx) =>
+                        setQuickAttachments((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      imagesRemaining={imagesRemaining}
+                      maxImages={maxImages}
+                      nextImageResetAt={nextImageResetAt}
+                      compact
+                    />
+                  </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div className="flex flex-wrap items-center gap-2">

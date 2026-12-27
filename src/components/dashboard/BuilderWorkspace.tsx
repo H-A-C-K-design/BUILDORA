@@ -159,6 +159,7 @@ export default function BuilderWorkspace({
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const previewStageRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
   const autostartConsumedRef = useRef(false);
 
@@ -492,6 +493,9 @@ export default function BuilderWorkspace({
         setAttachments([]);
       }
       setPromptInput("");
+      if (promptTextareaRef.current) {
+        promptTextareaRef.current.style.height = "";
+      }
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -904,19 +908,8 @@ export default function BuilderWorkspace({
 
             {/* Rounded Prompt Composer Bar */}
             <div className="p-3 border-t border-[#F3F4F6] bg-[#FAFAFB] space-y-2">
-              <ImageAttachmentTray
-                attachments={attachments}
-                onRemove={(idx) =>
-                  setAttachments((prev) => prev.filter((_, i) => i !== idx))
-                }
-                imagesRemaining={imageQuota.imagesRemaining}
-                maxImages={imageQuota.maxImages}
-                nextImageResetAt={imageQuota.nextImageResetAt}
-                compact
-              />
-
               <div
-                className="rounded-2xl bg-white border border-[#E5E7EB] p-2.5 shadow-2xs space-y-2"
+                className="rounded-2xl bg-white border border-[#E5E7EB] p-3 shadow-2xs space-y-2.5"
                 onDragOver={(e) => {
                   if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
                 }}
@@ -931,9 +924,14 @@ export default function BuilderWorkspace({
                 }}
               >
                 <textarea
-                  rows={2}
+                  ref={promptTextareaRef}
+                  rows={3}
                   value={promptInput}
-                  onChange={(e) => setPromptInput(e.target.value)}
+                  onChange={(e) => {
+                    setPromptInput(e.target.value);
+                    e.target.style.height = "auto";
+                    e.target.style.height = `${Math.min(e.target.scrollHeight, 240)}px`;
+                  }}
                   onPaste={(e) => {
                     const pastedImages = extractImagesFromClipboard(e.clipboardData);
                     if (pastedImages.length > 0) {
@@ -948,8 +946,21 @@ export default function BuilderWorkspace({
                     }
                   }}
                   placeholder="Describe what to build, or press Ctrl+V to paste a screenshot..."
-                  className="w-full text-xs text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-none"
+                  className="w-full min-h-[84px] max-h-[240px] text-[13px] leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-y overflow-y-auto py-1"
                 />
+
+                <div className="pt-1.5 border-t border-[#F3F4F6]">
+                  <ImageAttachmentTray
+                    attachments={attachments}
+                    onRemove={(idx) =>
+                      setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    imagesRemaining={imageQuota.imagesRemaining}
+                    maxImages={imageQuota.maxImages}
+                    nextImageResetAt={imageQuota.nextImageResetAt}
+                    compact
+                  />
+                </div>
 
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
