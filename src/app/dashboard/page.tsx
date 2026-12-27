@@ -316,9 +316,7 @@ export default function DashboardOverviewPage() {
           <section className="rounded-3xl bg-white border border-[#E5E7EB] p-5 sm:p-6 md:p-10 shadow-[0_2px_12px_rgba(0,0,0,0.025)] flex flex-col justify-between md:min-h-[540px] relative overflow-hidden">
             <div className="relative z-10 text-center max-w-2xl mx-auto pt-4 space-y-6">
               <Reveal variant="scale-in" delayMs={100} durationMs={520} immediate={revealReady}>
-                <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-[#EFECE6]/95 border border-[#E5E7EB] mx-auto">
-                  <BuildoraLogo size={46} priority />
-                </div>
+                <BuildoraLogo size={68} priority className="mx-auto" />
               </Reveal>
 
               <div>
