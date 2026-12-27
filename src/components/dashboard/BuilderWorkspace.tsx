@@ -21,9 +21,7 @@ import {
   Save,
   Search,
   Bot,
-  CheckCircle2,
   Loader2,
-  XCircle,
   FolderOpen,
   FileCode2,
   ShieldCheck,
@@ -87,12 +85,6 @@ interface ChatMessage {
   created_at?: string;
 }
 
-interface AgentStepState {
-  agent: string;
-  status: "running" | "completed" | "failed";
-  summary: string;
-}
-
 interface LocalhostState {
   supported: boolean;
   reason?: string;
@@ -143,8 +135,6 @@ export default function BuilderWorkspace({
   });
 
   const [streaming, setStreaming] = useState(false);
-  const [streamedText, setStreamedText] = useState("");
-  const [agentStates, setAgentStates] = useState<AgentStepState[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
 
   const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
@@ -292,7 +282,7 @@ export default function BuilderWorkspace({
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streamedText]);
+  }, [messages, streaming]);
 
   useEffect(() => {
     if (!monacoRef.current) return;
@@ -492,8 +482,6 @@ export default function BuilderWorkspace({
 
       setStreamError(null);
       setStreaming(true);
-      setStreamedText("");
-      setAgentStates([]);
 
       const userMsg: ChatMessage = {
         id: `local-${Date.now()}`,
@@ -520,21 +508,8 @@ export default function BuilderWorkspace({
         const eventName = eventMatch[1].trim();
         const payload = JSON.parse(dataMatch[1]) as Record<string, unknown>;
 
-        if (eventName === "agent.status") {
-          const agent = String(payload.agent ?? "");
-          const status = payload.status as "running" | "completed" | "failed";
-          const summary = String(payload.summary ?? "");
-          setAgentStates((prev) => {
-            const idx = prev.findIndex((s) => s.agent === agent);
-            if (idx === -1) return [...prev, { agent, status, summary }];
-            const copy = [...prev];
-            copy[idx] = { agent, status, summary };
-            return copy;
-          });
-        } else if (eventName === "token") {
-          setStreamedText((prev) => prev + String(payload.text ?? ""));
-        } else if (eventName === "model.switched") {
-          // Silent failover: keep saved project model untouched and avoid intrusive warning banners.
+        if (eventName === "agent.status" || eventName === "token" || eventName === "model.switched") {
+          // Keep chat telemetry minimal — show only "thinking ..." while streaming.
         } else if (eventName === "file.updated") {
           const updatedPath = String(payload.path ?? "");
           await loadFiles(updatedPath);
@@ -556,7 +531,6 @@ export default function BuilderWorkspace({
               model_used: String(payload.modelUsed ?? GEMINI_DEFAULT_MODEL),
             },
           ]);
-          setStreamedText("");
           await loadFiles();
           await loadDiagnostics();
           window.dispatchEvent(new Event("buildora:credits-updated"));
@@ -988,39 +962,11 @@ export default function BuilderWorkspace({
                 </div>
               ))}
 
-              {/* Active Agent Pipeline Telemetry */}
-              {agentStates.length > 0 && (
-                <div className="rounded-2xl border border-[#E5E7EB] bg-[#F9FAFB] p-3 space-y-2">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                    Agent Pipeline
-                  </p>
-                  {agentStates.map((st) => (
-                    <div key={st.agent} className="flex items-start gap-2 text-[11px]">
-                      {st.status === "running" ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600 shrink-0 mt-0.5" />
-                      ) : st.status === "completed" ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                      ) : (
-                        <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
-                      )}
-                      <div>
-                        <span className="font-semibold text-[#111827]">{st.agent}:</span>{" "}
-                        <span className="text-[#6B7280]">{st.summary}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Live Streaming Buffer */}
-              {streamedText && (
-                <div className="rounded-2xl p-3 border border-indigo-200 bg-indigo-50/40 mr-3">
-                  <div className="text-[10px] font-semibold text-indigo-700 mb-1">
-                    Generating code...
-                  </div>
-                  <pre className="whitespace-pre-wrap font-mono text-[11px] max-h-56 overflow-y-auto text-[#111827]">
-                    {streamedText}
-                  </pre>
+              {/* Minimal thinking indicator while building */}
+              {streaming && (
+                <div className="inline-flex items-center gap-2 rounded-2xl border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2.5 text-xs text-[#6B7280] mr-3">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4B5563] shrink-0" />
+                  <span className="animate-pulse">thinking ...</span>
                 </div>
               )}
 
@@ -1364,9 +1310,8 @@ export default function BuilderWorkspace({
                       <h3 className="text-sm font-semibold text-[#111827]">
                         Building your application...
                       </h3>
-                      <p className="text-xs text-[#6B7280] leading-relaxed">
-                        {agentStates[agentStates.length - 1]?.summary ||
-                          "Planner and Frontend agents are compiling your UI and live localhost bundle."}
+                      <p className="text-xs text-[#6B7280] leading-relaxed animate-pulse">
+                        thinking ...
                       </p>
                     </div>
                   ) : (
