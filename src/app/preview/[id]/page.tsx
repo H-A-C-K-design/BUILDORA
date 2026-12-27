@@ -1,6 +1,5 @@
 import { requireAuthenticatedUser } from "@/lib/auth/session";
-import { getOwnedProject, listProjectFiles } from "@/lib/db/firestore-store";
-import { bundleProjectPreview } from "@/lib/preview/bundler";
+import { getOwnedProject } from "@/lib/db/firestore-store";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -46,12 +45,6 @@ export default async function StandalonePreviewPage({
     );
   }
 
-  const files = await listProjectFiles(id, user.id);
-  const bundled = await bundleProjectPreview(
-    files.map((f) => ({ path: f.path, language: f.language, content: f.content })),
-    project.name
-  );
-
   return (
     <div className="h-screen w-screen flex flex-col bg-[#141414]">
       <div className="h-10 bg-[#0D343E] text-[#EFECE6] px-4 flex items-center justify-between text-xs font-mono-label border-b border-white/15">
@@ -69,7 +62,7 @@ export default async function StandalonePreviewPage({
         </div>
       </div>
       <iframe
-        srcDoc={bundled.html}
+        src={`/api/projects/${project.id}/preview`}
         title={`${project.name} Standalone Preview`}
         sandbox="allow-scripts allow-forms allow-modals"
         className="flex-1 w-full bg-white border-0"
