@@ -99,12 +99,13 @@ export interface ModelTextResult {
   totalTokens: number;
   promptTokens: number;
   completionTokens: number;
+  truncated?: boolean;
   switchedFrom?: string;
   switchReason?: string;
 }
 
 const DEFAULT_JSON_TIMEOUT_MS = 50_000;
-const DEFAULT_TEXT_TIMEOUT_MS = 110_000;
+const DEFAULT_TEXT_TIMEOUT_MS = 180_000;
 const DEFAULT_STREAM_CONNECT_TIMEOUT_MS = 35_000;
 const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 45_000;
 
@@ -201,7 +202,7 @@ function buildGeminiInteractionPayload(opts: {
     system_instruction: opts.systemInstruction,
     input: inputParts.length === 1 ? opts.prompt : inputParts,
     generation_config: {
-      max_output_tokens: 16384,
+      max_output_tokens: 65536,
     },
   };
 
@@ -766,6 +767,7 @@ async function* streamOpenAiCompatibleSse(opts: {
       promptTokens: number;
       completionTokens: number;
       totalTokens: number;
+      truncated?: boolean;
       switchedFrom?: string;
       switchReason?: string;
     }
@@ -886,6 +888,7 @@ async function invokeGeminiOnce(opts: {
     }
   }
 
+  const status = (interaction as unknown as { status?: string }).status;
   const usage = (interaction as unknown as {
     usage?: {
       total_input_tokens?: number;
@@ -901,6 +904,7 @@ async function invokeGeminiOnce(opts: {
     promptTokens: usage?.total_input_tokens ?? 0,
     completionTokens: usage?.total_output_tokens ?? 0,
     totalTokens: usage?.total_tokens ?? 0,
+    ...(status === "incomplete" ? { truncated: true } : {}),
   };
 }
 
@@ -1055,6 +1059,7 @@ export async function* streamTextModel(opts: {
       promptTokens: number;
       completionTokens: number;
       totalTokens: number;
+      truncated?: boolean;
       switchedFrom?: string;
       switchReason?: string;
     }
@@ -1227,6 +1232,7 @@ export async function* streamTextModel(opts: {
       let completionTokens = 0;
       let totalTokens = 0;
       let streamCompleted = false;
+      let truncated = false;
       geminiFailedBeforeDelta = false;
       const watchdog = createStreamWatchdog(opts.signal);
 
@@ -1264,8 +1270,18 @@ export async function* streamTextModel(opts: {
               fullText += chunk;
               yield { type: "delta", text: chunk };
             }
-          } else if (event.event_type === "interaction.completed" && event.interaction) {
+          } else if (
+            (event.event_type === "interaction.completed" ||
+              event.event_type === "interaction.incomplete") &&
+            event.interaction
+          ) {
             streamCompleted = true;
+            if (
+              event.event_type === "interaction.incomplete" ||
+              event.interaction.status === "incomplete"
+            ) {
+              truncated = true;
+            }
             interactionId = event.interaction.id ?? null;
             promptTokens = event.interaction.usage?.total_input_tokens ?? 0;
             completionTokens = event.interaction.usage?.total_output_tokens ?? 0;
@@ -1285,6 +1301,7 @@ export async function* streamTextModel(opts: {
           promptTokens,
           completionTokens,
           totalTokens,
+          ...(truncated ? { truncated: true } : {}),
           ...(model !== initialModel
             ? { switchedFrom: initialModel, switchReason: failures[0] }
             : {}),

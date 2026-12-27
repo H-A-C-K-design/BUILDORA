@@ -546,7 +546,7 @@ if (RootComponent) {
         loader: "css",
       }));
 
-      build.onLoad({ filter: /.*/, namespace: "virtual" }, (args) => {
+      build.onLoad({ filter: /.*/, namespace: "virtual" }, async (args) => {
         if (args.path === virtualBootstrapId) {
           return { contents: bootstrapSource, loader: "tsx" };
         }
@@ -594,24 +594,39 @@ if (RootComponent) {
         }
 
         if (loader !== "json") {
-          if (!/\bexport\s+default\b/.test(transformedInput)) {
-            const namedCompMatch = transformedInput.match(
-              /\bexport\s+(?:async\s+)?(?:function|const|class)\s+([A-Z][A-Za-z0-9_$]*)\b/
-            );
-            if (namedCompMatch) {
-              transformedInput = `${transformedInput}\nexport default ${namedCompMatch[1]};\n`;
-            }
-          } else {
-            const defaultFnMatch = transformedInput.match(
-              /\bexport\s+default\s+(?:async\s+)?(?:function|class)\s+([A-Z][A-Za-z0-9_$]*)\b/
-            );
-            if (defaultFnMatch) {
-              const name = defaultFnMatch[1];
-              const alreadyNamedRe = new RegExp(
-                `\\bexport\\s+(?:async\\s+)?(?:function|const|let|class)\\s+${name}\\b|\\bexport\\s*\\{[^}]*\\b${name}\\b`
+          let parsesCleanly = false;
+          try {
+            await esbuild.transform(transformedInput, {
+              loader,
+              sourcefile: file.path,
+            });
+            parsesCleanly = true;
+          } catch {
+            // Do not append synthetic export shims onto broken/truncated source code,
+            // so esbuild reports the accurate syntax/EOF error at the real line.
+            parsesCleanly = false;
+          }
+
+          if (parsesCleanly) {
+            if (!/\bexport\s+default\b/.test(transformedInput)) {
+              const namedCompMatch = transformedInput.match(
+                /\bexport\s+(?:async\s+)?(?:function|const|class)\s+([A-Z][A-Za-z0-9_$]*)\b/
               );
-              if (!alreadyNamedRe.test(transformedInput)) {
-                transformedInput = `${transformedInput}\nexport { ${name} };\n`;
+              if (namedCompMatch) {
+                transformedInput = `${transformedInput}\nexport default ${namedCompMatch[1]};\n`;
+              }
+            } else {
+              const defaultFnMatch = transformedInput.match(
+                /\bexport\s+default\s+(?:async\s+)?(?:function|class)\s+([A-Z][A-Za-z0-9_$]*)\b/
+              );
+              if (defaultFnMatch) {
+                const name = defaultFnMatch[1];
+                const alreadyNamedRe = new RegExp(
+                  `\\bexport\\s+(?:async\\s+)?(?:function|const|let|class)\\s+${name}\\b|\\bexport\\s*\\{[^}]*\\b${name}\\b`
+                );
+                if (!alreadyNamedRe.test(transformedInput)) {
+                  transformedInput = `${transformedInput}\nexport { ${name} };\n`;
+                }
               }
             }
           }

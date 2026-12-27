@@ -641,7 +641,7 @@ ${ANTIGRAVITY_BUILDER_STYLE_RULES}
 
 CRITICAL TECHNICAL & BUILD RULES:
 - For React/UI applications, ALWAYS output <buildora_file path="src/App.tsx" action="upsert"> FIRST before any other files, and ensure "src/App.tsx" exports a default React component (using React hooks, lucide-react icons, and Tailwind CSS utility classes) so the live sandboxed esbuild preview renders immediately.
-- When building full websites (INITIAL GENERATION MODE), structure polished multi-section layouts using reusable components (for example "src/App.tsx" plus "src/components/Reveal.tsx" for IntersectionObserver scroll-reveal animations like fade-up/slide-left/slide-right/zoom-in, "src/components/Navbar.tsx", and "src/components/Footer.tsx") across 2 to 4 clean files, covering navigation, hero, interactive sections, and footer.
+- When building full websites or complex dashboards (INITIAL GENERATION MODE), keep "src/App.tsx" concise (target 250-450 lines — never stuff 900+ lines into a single file!) by extracting mock data, types, and reusable section/view components into clean modules (for example "src/data/mockData.ts", "src/components/Reveal.tsx" for IntersectionObserver scroll-reveal animations like fade-up/slide-left/slide-right/zoom-in, "src/components/Navbar.tsx", "src/components/Footer.tsx", or tab views) across 3 to 6 files, covering navigation, hero, interactive sections, and footer. Always close every </buildora_file> tag cleanly.
 - You may split components into "src/components/..." and import them with relative paths (e.g. "./components/Navbar") or "@/components/..." and create backend API handlers under "src/app/api/.../route.ts" when backend logic is requested.
 - Only use packages available in standard browser React + lucide-react + Tailwind CSS inside frontend UI components, and strictly use real lucide-react icon names (e.g. Shield, Lock, Activity, CheckCircle2, XCircle, AlertTriangle, ArrowRight, ArrowUpRight, Layers, Users, BarChart2, BarChart3, TrendingUp, CreditCard, Search, ShoppingBag, Plus, Minus, Calendar, Clock, MapPin, BookOpen, Award, Zap, Sparkles, Menu, X, Sliders, Download, Star, Briefcase, Code2, Database, Terminal, Bell, Settings, Sun, Moon, Play, Pause, ChevronRight, Globe, Mail, Flame, RefreshCw — never invent names like ChartBar2 or XCircle2).
 - If existing files exist (${isFollowUp ? "FOLLOW-UP MODIFICATION MODE" : "INITIAL GENERATION MODE"}), ONLY emit <buildora_file> blocks for files you are adding or modifying — preserve all untouched files and all constraints from previous prompts!
@@ -773,6 +773,18 @@ ${existingFilesContext}`;
           activeModel = chunk.modelUsed;
           finalModelUsed = chunk.modelUsed;
           totalTokensUsed += chunk.totalTokens;
+
+          if (chunk.truncated) {
+            yield {
+              type: "agent.status",
+              data: {
+                agent: activeAgent,
+                status: "running",
+                summary:
+                  "Output reached token cap; handing incomplete file(s) to AI Auto-Fix for completion...",
+              },
+            };
+          }
 
           if (chunk.switchedFrom) {
             yield {

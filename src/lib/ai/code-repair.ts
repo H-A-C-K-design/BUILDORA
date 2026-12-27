@@ -107,6 +107,21 @@ export function extractImportedSiblingPaths(
   return found;
 }
 
+export function isLikelyTruncatedSource(
+  code: string,
+  errors: BuildDiagnosticError[]
+): boolean {
+  const errText = errors.map((e) => e.text).join(" ");
+  if (/unexpected end of file|unterminated|expected "\.\.\."|expected "}"|expected "\)"/i.test(errText)) {
+    return true;
+  }
+  const trimmed = code.trimEnd();
+  if (!trimmed) return false;
+  if (/<[A-Za-z][A-Za-z0-9._-]*[^>]*$/.test(trimmed)) return true;
+  const lastChar = trimmed[trimmed.length - 1];
+  return ![";", "}", ">", ")", "`"].includes(lastChar);
+}
+
 export function buildRepairPrompt(opts: {
   projectName: string;
   targetFile: ProjectFileInput;
@@ -120,15 +135,18 @@ export function buildRepairPrompt(opts: {
   const siblingBlock =
     opts.relatedFiles.length > 0
       ? opts.relatedFiles
-          .map((f) => `--- ${f.path} (${f.language}) ---\n${f.content.slice(0, 4000)}`)
+          .map((f) => `--- ${f.path} (${f.language}) ---\n${f.content.slice(0, 12_000)}`)
           .join("\n\n")
       : "(None)";
+  const truncationNote = isLikelyTruncatedSource(opts.targetFile.content, opts.errors)
+    ? `\nTRUNCATION RECOVERY NOTE:\nThis file appears cut off before completion. Preserve ALL existing lines, views, data, and styling above the cutoff. Complete the unfinished section near the end cleanly, close every open JSX tag/brace/parenthesis, and ensure the default component export is intact. Do NOT delete or stub out existing sections.\n`
+    : "";
 
   return `Project: ${opts.projectName}
 
 Errors to Fix in ${opts.targetFile.path}:
 ${errLines}
-
+${truncationNote}
 Conversation Context (preserve user requirements & design choices):
 ${opts.conversationHistoryContext}
 
@@ -136,7 +154,7 @@ Related Sibling Files (check exact named/default exports and prop types):
 ${siblingBlock}
 
 Broken Source File (${opts.targetFile.path}):
-${opts.targetFile.content.slice(0, 28_000)}`;
+${opts.targetFile.content.slice(0, 180_000)}`;
 }
 
 export function extractRepairedFileCode(rawOutput: string): string {

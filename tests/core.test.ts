@@ -55,6 +55,7 @@ import {
   extractImportedSiblingPaths,
   extractRepairedFileCode,
   groupErrorsByFile,
+  isLikelyTruncatedSource,
 } from "../src/lib/ai/code-repair.ts";
 import {
   buildConversationHistoryContext,
@@ -791,4 +792,36 @@ test("Code repair helpers group errors, discover siblings, extract clean code, a
   ]);
   assert.equal(fixPrompt.includes("Runtime Error: Google is not exported"), true);
   assert.equal(fixPrompt.includes("src/App.tsx:3"), true);
+});
+
+test("Truncated App.tsx keeps accurate bundler error, full repair source, and full follow-up context", async () => {
+  const padding = Array.from({ length: 40 }, (_, i) => `  const item${i} = "${"x".repeat(900)}";`).join("\n");
+  const truncatedApp = `import React from "react";\nexport default function App() {\n${padding}\n  return (\n    <div>\n      <h3`;
+
+  const bundle = await bundleProjectPreview(
+    [{ path: "src/App.tsx", language: "typescript", content: truncatedApp }],
+    "Darkguard"
+  );
+  assert.equal(bundle.success, false);
+  const errorText = bundle.errors.map((e) => e.text).join(" ");
+  assert.equal(errorText.includes('found "App"'), false);
+
+  assert.equal(isLikelyTruncatedSource(truncatedApp, bundle.errors), true);
+
+  const repairPrompt = buildRepairPrompt({
+    projectName: "Darkguard",
+    targetFile: { path: "src/App.tsx", language: "typescript", content: truncatedApp },
+    errors: bundle.errors,
+    relatedFiles: [],
+    conversationHistoryContext: "Build Darkguard dashboard",
+  });
+  assert.equal(repairPrompt.includes("<h3"), true);
+  assert.equal(repairPrompt.includes("TRUNCATION RECOVERY NOTE"), true);
+
+  const ctx = buildWorkspaceFilesContext(
+    [{ path: "src/App.tsx", language: "typescript", content: truncatedApp }],
+    "fix error"
+  );
+  assert.equal(ctx.includes("<h3"), true);
+  assert.equal(ctx.includes("...(truncated at 8000 chars)"), false);
 });

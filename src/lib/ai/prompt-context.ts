@@ -75,7 +75,8 @@ export function buildWorkspaceFilesContext(
   files: ProjectFileInput[],
   promptHint = "",
   maxFiles = 20,
-  maxCharsPerFile = 8000
+  maxCharsPerFile = 80_000,
+  maxTotalChars = 180_000
 ): string {
   if (files.length === 0) {
     return "(No existing files yet — greenfield project.)";
@@ -102,13 +103,18 @@ export function buildWorkspaceFilesContext(
     .sort((a, b) => scoreFile(b) - scoreFile(a) || a.path.localeCompare(b.path))
     .slice(0, maxFiles);
 
-  const bodies = prioritized.map((f) => {
+  let remainingBudget = maxTotalChars;
+  const bodies: string[] = [];
+  for (const f of prioritized) {
+    if (remainingBudget <= 0) break;
+    const allowed = Math.min(maxCharsPerFile, remainingBudget);
     const body =
-      f.content.length > maxCharsPerFile
-        ? `${f.content.slice(0, maxCharsPerFile)}\n...(truncated at ${maxCharsPerFile} chars)`
+      f.content.length > allowed
+        ? `${f.content.slice(0, allowed)}\n...(truncated at ${allowed} chars)`
         : f.content;
-    return `--- ${f.path} (${f.language}) ---\n${body}`;
-  });
+    remainingBudget -= body.length;
+    bodies.push(`--- ${f.path} (${f.language}) ---\n${body}`);
+  }
 
   return `Workspace File Index (${files.length} total):\n${indexLines.join("\n")}\n\nFile Contents:\n${bodies.join("\n\n")}`;
 }
