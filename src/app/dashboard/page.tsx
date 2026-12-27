@@ -134,13 +134,13 @@ export default function DashboardOverviewPage() {
     setCreating(true);
     setCreateError(null);
     try {
-      const derivedName =
-        prompt
-          .replace(/[^a-zA-Z0-9\s]/g, " ")
-          .trim()
-          .split(/\s+/)
-          .slice(0, 4)
-          .join(" ") || "Buildora App";
+      const rawDerivedName = prompt
+        .replace(/[^a-zA-Z0-9\s]/g, " ")
+        .trim()
+        .split(/\s+/)
+        .slice(0, 4)
+        .join(" ");
+      const derivedName = rawDerivedName.length >= 2 ? rawDerivedName : "Buildora App";
       const res = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -156,9 +156,19 @@ export default function DashboardOverviewPage() {
           initialPrompt: prompt,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setCreateError(json.error || "Failed to initialize project.");
+      const json = (await res.json()) as {
+        error?: string;
+        issues?: Array<{ path?: string; message?: string }>;
+        project?: { id: string };
+      };
+      if (!res.ok || !json.project) {
+        const firstIssue = json.issues?.[0];
+        const detail = firstIssue?.message
+          ? `${firstIssue.path ? `${firstIssue.path}: ` : ""}${firstIssue.message}`
+          : "";
+        setCreateError(
+          detail ? `${json.error || "Validation failed"} (${detail})` : json.error || "Failed to initialize project."
+        );
         return;
       }
       if (typeof window !== "undefined") {

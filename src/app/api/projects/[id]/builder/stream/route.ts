@@ -17,7 +17,11 @@ const ALLOWED_ATTACHMENT_MIME_RE =
 
 const streamSchema = z.object({
   conversationId: z.string().min(1),
-  prompt: z.string().trim().min(1, "Prompt is required").max(16_000),
+  prompt: z
+    .string()
+    .trim()
+    .min(1, "Prompt is required")
+    .max(50_000, "Prompt must be at most 50,000 characters"),
   model: z.string().trim().optional(),
   allowFailover: z.boolean().optional(),
   onlyAgent: z

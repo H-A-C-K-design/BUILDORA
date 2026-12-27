@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 const createProjectSchema = z.object({
   name: z.string().trim().min(2, "Project name must be at least 2 characters").max(80),
-  description: z.string().trim().max(1000).default(""),
+  description: z.string().trim().max(2000).default(""),
   applicationType: z.enum([
     "Business Website",
     "Portfolio",
@@ -36,7 +36,11 @@ const createProjectSchema = z.object({
   databasePreference: z.string().trim().min(2).max(60).default("Firebase Firestore"),
   authRequired: z.boolean().default(true),
   creationSource: z.enum(["prompt", "github", "upload", "template"]).default("prompt"),
-  initialPrompt: z.string().trim().max(8000).optional(),
+  initialPrompt: z
+    .string()
+    .trim()
+    .max(50_000, "Prompt must be at most 50,000 characters")
+    .optional(),
   templateId: z.string().trim().optional(),
   githubRepoUrl: z.string().trim().optional(),
   uploadedFiles: z
