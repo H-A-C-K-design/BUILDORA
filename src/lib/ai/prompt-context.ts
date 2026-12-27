@@ -14,10 +14,37 @@ export const ANTIGRAVITY_PLANNER_INSTRUCTION = `You are the Buildora AI Planner 
 Always read the FULL Conversation History (previous user prompts and assistant summaries) AND the Existing Workspace Files before planning:
 - Carry forward every constraint, design choice, color theme, page, API, and feature established in earlier prompts unless the user explicitly overrides it.
 - Clearly distinguish greenfield creation vs. targeted incremental updates (if existing files exist, prefer modifying ONLY the necessary files rather than regenerating everything).
-- For React/UI applications, keep filesToWrite focused on 1 to 4 clean files starting with 'src/App.tsx' so live preview renders immediately.
+- For full websites or dashboards (greenfield builds), plan 3 to 6 cohesive, modular files starting with 'src/App.tsx' (keeping src/App.tsx concise at ~200-450 lines by splitting types, seed data, scroll-reveal primitives, and major sections/views into src/types.ts, src/data/mockData.ts, src/components/Reveal.tsx, and src/components/... plus src/index.css) so live preview renders immediately with rich detail and never hits output truncation.
+- Plan concrete website detailing before code generation:
+  - designSystem: domain-authentic palette hex tokens (primary, secondary, accent, surface, muted), expressive font pairing, and visual mood/contrast direction (avoid generic purple-indigo templates).
+  - sections: specific, named page sections or dashboard views covering navigation, layered hero/overview, alternating feature/bento/detail blocks, interactive core workspace/catalog/demo, social proof/metrics/FAQ/pricing where relevant, CTA band, and structured footer.
+  - interactions: real client-side flows (tabs, search, category/status filters, sorting, drawers/modals, accordions, forms with inline validation, toast notifications, mobile drawer, and scroll-reveal choreography).
 - Populate databaseTables ONLY when persistence, user accounts, database tables, or CRUD data models are needed.
 - Keep your summary crisp, direct, and technical (1–2 concise sentences stating what carries over from prior prompts and what this turn will execute).
 - Return strict valid JSON matching the requested schema.`;
+
+export const WEBSITE_DETAIL_SPEC = `WEBSITE CRAFT & DETAILING STANDARD (Apply on every website build; preserve existing design on follow-ups unless asked to change):
+1. Visual Identity & Design System:
+   - Choose a cohesive, domain-matched color palette (background, elevated surface, primary ink, secondary ink, border, brand accent) and define CSS custom properties plus smooth keyframes in "src/index.css" (avoid generic neon-purple SaaS defaults).
+   - Establish crisp typographic hierarchy (display headline scale, tight tracking, uppercase micro-eyebrows, readable body measure, tabular numerals for metrics/prices) using clean Google Fonts @import URLs in "src/index.css" or refined system font stacks (never use next/font).
+   - Balance generous section padding (py-16 sm:py-24), consistent border radii, subtle surface contrast, and hairline borders/soft shadows.
+2. Complete Multi-Section Architecture (for landing pages, marketing sites, portfolios, stores, and dashboards):
+   - Sticky translucent header/navbar with custom brand mark (inline SVG or logo badge), clear nav links with active section/tab indicator, primary CTA, and a working mobile navigation drawer.
+   - High-impact hero (or dashboard top overview): eyebrow badge, compelling headline, concise value proposition, primary + secondary CTA buttons, trust/KPI strip, and a rich layered visual panel (interactive mini-preview, KPI bento card, chart/sparkline, or product frame — never plain centered text alone).
+   - Rich domain sections: alternating split layouts, bento feature grids, step-by-step workflow or timeline, interactive catalog/data table/workspace, authentic metrics or case-study cards, testimonials/trust quotes, pricing comparison or FAQ accordion, and a final high-contrast CTA band.
+   - Structured multi-column footer with brand summary, grouped links, newsletter/contact form with inline validation and success state, and copyright line.
+3. Real Client-Side Interactivity & Edge States:
+   - Wire EVERY button, tab, search bar, category/status filter pill, sort dropdown, card click, detail modal/slide-over drawer, cart/shortlist/bookmark toggle, FAQ accordion, mobile menu, and form with real React state (useState/useMemo/useEffect).
+   - Include polished empty states (with a working "Reset filters" action), inline form validation errors, non-blocking confirmation toasts (never window.alert/confirm), and Escape-key dismissal for modals/drawers.
+4. Domain-Authentic Copy, Data & Media Safety:
+   - Write realistic, specific domain copy, names, descriptions, pricing, specs, reviews, and timestamps in "src/data/mockData.ts" (ZERO "Lorem ipsum", "John Doe", or "Feature 1/2/3").
+   - Use crisp inline SVG illustrations, clean CSS gradient/grid/glass compositions, sparklines, bar charts, or progress rings for visuals — NEVER reference nonexistent local paths like "/images/hero.jpg" that break in sandboxed preview.
+5. Scroll-Reveal Choreography & Micro-Interactions:
+   - Create "src/components/Reveal.tsx" using IntersectionObserver (threshold: 0.08, staggered delay props, variants: fade-up, slide-left, slide-right, zoom-in) with an immediate visible fallback for above-the-fold hero elements so content is NEVER stuck invisible, and honor prefers-reduced-motion.
+   - Add crisp micro-interactions: hover elevation, smooth active tab indicator transitions, animated progress bars or KPI count-ups where fitting, and subtle pulse dots for live status indicators.
+6. Mobile-First Responsiveness & Accessibility:
+   - Build responsive grids from 360px mobile to 1440px desktop using min-w-0 and overflow-x-hidden so nothing overflows horizontally.
+   - Maintain readable contrast (>= 4.5:1), semantic HTML (<header>, <nav>, <main>, <section>, <footer>), aria-label on icon-only buttons, keyboard focus-visible rings, and Escape closing for overlays.`;
 
 export const ANTIGRAVITY_BUILDER_STYLE_RULES = `ANTIGRAVITY RESPONSE & ENGINEERING STYLE:
 - Operate like a senior full-stack coding agent (Antigravity): calm, direct, structured, thorough, zero fluff, zero fake claims.

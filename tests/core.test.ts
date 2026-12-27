@@ -58,6 +58,8 @@ import {
   isLikelyTruncatedSource,
 } from "../src/lib/ai/code-repair.ts";
 import {
+  ANTIGRAVITY_PLANNER_INSTRUCTION,
+  WEBSITE_DETAIL_SPEC,
   buildConversationHistoryContext,
   buildWorkspaceFilesContext,
   formatFinalAssistantResponse,
@@ -824,4 +826,18 @@ test("Truncated App.tsx keeps accurate bundler error, full repair source, and fu
   );
   assert.equal(ctx.includes("<h3"), true);
   assert.equal(ctx.includes("...(truncated at 8000 chars)"), false);
+});
+
+test("Website detailing blueprint enforces modular architecture, design system, interactivity, and accessibility", () => {
+  assert.equal(ANTIGRAVITY_PLANNER_INSTRUCTION.includes("designSystem"), true);
+  assert.equal(ANTIGRAVITY_PLANNER_INSTRUCTION.includes("sections"), true);
+  assert.equal(ANTIGRAVITY_PLANNER_INSTRUCTION.includes("interactions"), true);
+  assert.equal(ANTIGRAVITY_PLANNER_INSTRUCTION.includes("3 to 6 cohesive, modular files"), true);
+
+  assert.equal(WEBSITE_DETAIL_SPEC.includes("Visual Identity & Design System"), true);
+  assert.equal(WEBSITE_DETAIL_SPEC.includes("src/components/Reveal.tsx"), true);
+  assert.equal(WEBSITE_DETAIL_SPEC.includes("Reset filters"), true);
+  assert.equal(WEBSITE_DETAIL_SPEC.includes("prefers-reduced-motion"), true);
+  assert.equal(WEBSITE_DETAIL_SPEC.includes("ZERO \"Lorem ipsum\""), true);
+  assert.equal(WEBSITE_DETAIL_SPEC.includes("Escape-key dismissal"), true);
 });
