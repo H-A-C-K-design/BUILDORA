@@ -22,18 +22,12 @@ import {
   LogOut,
   HelpCircle,
   Search,
-  Bell,
   ChevronDown,
   ChevronUp,
   Coins,
-  ExternalLink,
   Menu,
   X,
-  AlertTriangle,
-  Globe,
   User,
-  PanelTopClose,
-  PanelTopOpen,
 } from "lucide-react";
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 import type { SessionUser } from "@/lib/auth/session";
@@ -77,10 +71,6 @@ export default function DashboardShell({
     findings: Array<{ id: string; project_id: string; title: string; severity: string }>;
   } | null>(null);
   const [showHelp, setShowHelp] = useState(false);
-  const [showNotifs, setShowNotifs] = useState(false);
-  const [showUserMenu, setShowUserMenu] = useState(false);
-  const [runningLocalhostCount, setRunningLocalhostCount] = useState(0);
-  const [manualTopBarHidden, setManualTopBarHidden] = useState<boolean | null>(null);
   const [studioFullscreen, setStudioFullscreen] = useState(false);
   const [introActive, setIntroActive] = useState(false);
   const [revealCycle, setRevealCycle] = useState(0);
@@ -103,16 +93,15 @@ export default function DashboardShell({
   const nextCreditResetAt =
     liveQuota?.userId === user.id ? liveQuota.nextCreditResetAt : user.nextCreditResetAt;
   const maxCredits = user.maxCredits || MAX_WINDOW_CREDITS;
+  const creditsUsedInWindow = Math.max(0, maxCredits - creditsRemaining);
   const resetCountdown = formatResetCountdown(nextCreditResetAt);
   const creditsTitle = resetCountdown
-    ? `${creditsRemaining}/${maxCredits} credits · resets to ${maxCredits} in ${resetCountdown}`
-    : `${creditsRemaining}/${maxCredits} credits · resets every 8 hours`;
+    ? `${creditsUsedInWindow}/${maxCredits} credits used (${creditsRemaining} left) · resets in ${resetCountdown}`
+    : `${creditsUsedInWindow}/${maxCredits} credits used (${creditsRemaining} left) · resets every 8 hours`;
 
   const isBuilderRoute =
     pathname.includes("/builder") || pathname === "/dashboard/editor";
-  const hideTopBar =
-    studioFullscreen ||
-    (manualTopBarHidden !== null ? manualTopBarHidden : isBuilderRoute);
+  const hideTopBar = studioFullscreen;
 
   const routeMatch = pathname.match(/\/dashboard\/projects\/([^/]+)/i);
   const routeProjectId =
@@ -137,21 +126,6 @@ export default function DashboardShell({
   }, [searchQuery]);
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/localhost", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!active || !d?.projects) return;
-        const count = (d.projects as Array<{ running?: boolean }>).filter((p) => p.running).length;
-        setRunningLocalhostCount(count);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [pathname]);
-
-  useEffect(() => {
     if (!mobileMenuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMobileMenuOpen(false);
@@ -165,11 +139,7 @@ export default function DashboardShell({
       const active = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
       setStudioFullscreen(active);
     };
-    const onToggleTopbar = () => {
-      setManualTopBarHidden((prev) => !(prev !== null ? prev : isBuilderRoute));
-    };
     window.addEventListener("buildora:studio-fullscreen", onFullscreen);
-    window.addEventListener("buildora:toggle-topbar", onToggleTopbar);
     const onCreditsUpdated = () => {
       fetch("/api/account", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
@@ -187,10 +157,9 @@ export default function DashboardShell({
     window.addEventListener("buildora:credits-updated", onCreditsUpdated);
     return () => {
       window.removeEventListener("buildora:studio-fullscreen", onFullscreen);
-      window.removeEventListener("buildora:toggle-topbar", onToggleTopbar);
       window.removeEventListener("buildora:credits-updated", onCreditsUpdated);
     };
-  }, [isBuilderRoute, user.id]);
+  }, [user.id]);
 
   const handleLogout = async () => {
     if (isFirebaseClientReady()) {
@@ -553,18 +522,11 @@ export default function DashboardShell({
             >
               <Menu className="w-4 h-4" />
             </button>
-            <Link
-              href="/"
-              className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-1.5 text-[11px] font-medium text-[#4B5563] hover:text-[#111827] hover:bg-white transition-colors"
-            >
-              <span>Homepage</span>
-              <ExternalLink className="w-3 h-3" />
-            </Link>
 
             {/* Current Project Selector */}
             <div className="flex items-center gap-1.5 sm:gap-2 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 sm:px-3 py-1.5 min-w-0">
               <span className="text-[11px] font-medium text-[#6B7280] hidden sm:inline">
-                Project
+                Projects
               </span>
               <select
                 value={activeProjectId}
@@ -666,142 +628,20 @@ export default function DashboardShell({
             )}
           </div>
 
-          {/* Right Utilities */}
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/dashboard/localhost"
-              className={`hidden lg:inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium border transition-colors ${
-                runningLocalhostCount > 0
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                  : "bg-[#F9FAFB] border-[#E5E7EB] text-[#4B5563] hover:text-[#111827]"
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span>
-                {runningLocalhostCount > 0
-                  ? `${runningLocalhostCount} Localhost Live`
-                  : "Localhost"}
-              </span>
-            </Link>
-
+          {/* Credits Used */}
+          <div className="flex items-center gap-2 shrink-0">
             <Link
               href="/dashboard/account"
-              className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-1.5 text-[11px] font-medium text-[#111827]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-1.5 text-[11px] font-medium text-[#111827] hover:bg-white transition-colors whitespace-nowrap"
               title={creditsTitle}
             >
-              <Coins className="w-3.5 h-3.5 text-amber-600" />
+              <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               <span>
-                {creditsRemaining} / {maxCredits} Credits
+                {creditsUsedInWindow} / {maxCredits} Credits Used
               </span>
             </Link>
-
-            <div className="relative">
-              <button
-                onClick={() => setShowNotifs((v) => !v)}
-                className="relative p-2 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer"
-                aria-label="Notifications"
-              >
-                <Bell className="w-4 h-4" />
-                {openAlertsCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#111827] text-white text-[9px] flex items-center justify-center font-bold">
-                    {openAlertsCount}
-                  </span>
-                )}
-              </button>
-              {showNotifs && (
-                <div className="absolute right-0 mt-2 w-72 bg-white border border-[#E5E7EB] rounded-2xl shadow-xl p-4 z-50 space-y-3">
-                  <div className="flex items-center justify-between border-b border-[#F3F4F6] pb-2">
-                    <span className="text-xs font-semibold text-[#111827]">
-                      Studio Alerts
-                    </span>
-                    <button
-                      onClick={() => setShowNotifs(false)}
-                      className="text-[#6B7280] hover:text-[#111827] cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  {openAlertsCount > 0 ? (
-                    <Link
-                      href="/dashboard/security"
-                      onClick={() => setShowNotifs(false)}
-                      className="flex items-start gap-2.5 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900"
-                    >
-                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                      <span>
-                        {openAlertsCount} open security finding(s) require review in Security Center.
-                      </span>
-                    </Link>
-                  ) : (
-                    <p className="text-xs text-[#6B7280]">
-                      No unresolved security alerts or pending actions.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="relative">
-              <button
-                onClick={() => setShowUserMenu((v) => !v)}
-                className="flex items-center gap-2 rounded-full bg-[#111827] text-white px-3.5 py-1.5 text-xs font-medium cursor-pointer hover:bg-[#1F2937] transition-colors"
-              >
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="max-w-[110px] truncate">{user.fullName}</span>
-              </button>
-              {showUserMenu && (
-                <div className="absolute right-0 mt-2 w-56 bg-white border border-[#E5E7EB] rounded-2xl shadow-xl p-2 z-50 text-xs">
-                  <div className="px-3 py-2 border-b border-[#F3F4F6]">
-                    <p className="font-semibold text-[#111827] truncate">{user.fullName}</p>
-                    <p className="text-[11px] text-[#6B7280] truncate">{user.email}</p>
-                  </div>
-                  <Link
-                    href="/dashboard/account"
-                    onClick={() => setShowUserMenu(false)}
-                    className="block px-3 py-2 rounded-xl hover:bg-[#F3F4F6]"
-                  >
-                    Account &amp; Profile
-                  </Link>
-                  <Link
-                    href="/dashboard/integrations"
-                    onClick={() => setShowUserMenu(false)}
-                    className="block px-3 py-2 rounded-xl hover:bg-[#F3F4F6]"
-                  >
-                    API Integrations
-                  </Link>
-                  <button
-                    onClick={handleLogout}
-                    className="w-full text-left px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-50 cursor-pointer"
-                  >
-                    Logout
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setManualTopBarHidden(true)}
-              className="p-2 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer"
-              title="Hide top bar for extra space"
-              aria-label="Hide top navigation bar"
-            >
-              <PanelTopClose className="w-4 h-4" />
-            </button>
           </div>
         </header>
-        )}
-
-        {hideTopBar && !studioFullscreen && !isBuilderRoute && (
-          <button
-            type="button"
-            onClick={() => setManualTopBarHidden(false)}
-            className="fixed top-2.5 right-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white/95 backdrop-blur-sm px-3 py-1 text-[11px] font-medium text-[#374151] shadow-sm hover:text-[#111827] cursor-pointer"
-            title="Show top navigation bar"
-          >
-            <PanelTopOpen className="w-3.5 h-3.5" />
-            <span>Show Header</span>
-          </button>
         )}
 
         {/* MAIN VIEWPORT */}

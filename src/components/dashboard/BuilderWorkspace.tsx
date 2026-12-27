@@ -24,8 +24,6 @@ import {
   Loader2,
   FolderOpen,
   FileCode2,
-  ShieldCheck,
-  Globe,
   Play,
   Terminal,
   PanelLeftClose,
@@ -33,7 +31,6 @@ import {
   Library,
   Maximize2,
   Minimize2,
-  PanelTopOpen,
 } from "lucide-react";
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 import { buildAutoFixUserPrompt } from "@/lib/ai/code-repair";
@@ -149,7 +146,7 @@ export default function BuilderWorkspace({
   const [localhostState, setLocalhostState] = useState<LocalhostState | null>(null);
   const [localhostBusy, setLocalhostBusy] = useState(false);
 
-  const [showChatPanel, setShowChatPanel] = useState(true);
+  const [showChatPanel] = useState(true);
   const [mobilePane, setMobilePane] = useState<"chat" | "preview">("chat");
   const [showFileTree, setShowFileTree] = useState(true);
   const [fullWebsiteView, setFullWebsiteView] = useState(false);
@@ -725,7 +722,7 @@ export default function BuilderWorkspace({
 
   const previewColClass = !showChatPanel ? "xl:col-span-12" : "xl:col-span-9";
   const filesColClass = "xl:col-span-12";
-  const panelHeightClass = "h-[calc(100dvh-11.5rem)] min-h-[420px] xl:h-[calc(100dvh-5.25rem)]";
+  const panelHeightClass = "h-[calc(100dvh-10rem)] min-h-[420px] xl:h-[calc(100dvh-5.75rem)]";
 
   const visibleCompileErrors = hasPreviewEntry
     ? compileErrors
@@ -738,104 +735,6 @@ export default function BuilderWorkspace({
 
   return (
     <div className={fullWebsiteView ? "" : "space-y-2.5"}>
-      {/* Studio Header Bar */}
-      {!fullWebsiteView && (
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <h1 className="text-base md:text-lg font-semibold tracking-tight text-[#111827] truncate">
-            {projectName}
-          </h1>
-          <span className="hidden sm:inline text-[11px] text-[#6B7280]">
-            · {editorOnly ? "Monaco Editor" : "AI Studio"}
-          </span>
-          {localhostState?.running && localhostState.url && (
-            <a
-              href={localhostState.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              {localhostState.url}
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new Event("buildora:toggle-topbar"))}
-            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1 cursor-pointer"
-            title="Show or hide top dashboard bar"
-          >
-            <PanelTopOpen className="w-3 h-3" />
-            <span>Top Bar</span>
-          </button>
-          {!editorOnly && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowChatPanel((v) => !v)}
-                className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1 cursor-pointer"
-                title={showChatPanel ? "Hide AI chat panel" : "Show AI chat panel"}
-              >
-                {showChatPanel ? (
-                  <PanelLeftClose className="w-3 h-3" />
-                ) : (
-                  <PanelLeftOpen className="w-3 h-3" />
-                )}
-                <span>{showChatPanel ? "Hide Chat" : "Show Chat"}</span>
-              </button>
-              <Link
-                href={`/dashboard/library?project=${projectId}`}
-                className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1"
-                title="Open project files in Library"
-              >
-                <Library className="w-3 h-3" />
-                <span>Library ({files.length})</span>
-              </Link>
-              <button
-                type="button"
-                onClick={() => setFullWebsiteView(true)}
-                className="rounded-full bg-[#111827] text-white px-3 py-1 text-[11px] font-medium hover:bg-[#1F2937] inline-flex items-center gap-1 cursor-pointer"
-                title="View developed website full screen"
-              >
-                <Maximize2 className="w-3 h-3" />
-                <span>Full Website</span>
-              </button>
-            </>
-          )}
-          <Link
-            href="/dashboard/localhost"
-            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1"
-          >
-            <Globe className="w-3 h-3" />
-            Localhost
-          </Link>
-          <Link
-            href="/dashboard/database"
-            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827]"
-          >
-            Database
-          </Link>
-          <Link
-            href="/dashboard/security"
-            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:text-[#111827] inline-flex items-center gap-1"
-          >
-            <ShieldCheck className="w-3 h-3" />
-            Security
-          </Link>
-          <Link
-            href="/dashboard/deployments"
-            className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111827] hover:bg-[#F9FAFB]"
-          >
-            Deploy
-          </Link>
-        </div>
-      </div>
-      )}
-
       {/* Mobile Chat / Preview Switcher (< xl) */}
       {!editorOnly && !fullWebsiteView && (
         <div className="xl:hidden flex items-center gap-1 bg-white border border-[#E5E7EB] rounded-full p-1">
