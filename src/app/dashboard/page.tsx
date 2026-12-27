@@ -397,7 +397,7 @@ export default function DashboardOverviewPage() {
                   <p className="text-xs text-rose-600 mb-2 px-1">{createError}</p>
                 )}
                 <div
-                  className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] focus-within:bg-white focus-within:border-[#9CA3AF] p-4 shadow-xs transition-all space-y-3"
+                  className="rounded-2xl bg-[#FAFAFB] border border-[#E5E7EB] focus-within:bg-white focus-within:border-[#9CA3AF] p-3 shadow-xs transition-all space-y-2"
                   onDragOver={(e) => {
                     if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
                   }}
@@ -413,12 +413,12 @@ export default function DashboardOverviewPage() {
                 >
                   <textarea
                     ref={quickTextareaRef}
-                    rows={5}
+                    rows={2}
                     value={quickPrompt}
                     onChange={(e) => {
                       setQuickPrompt(e.target.value);
                       e.target.style.height = "auto";
-                      e.target.style.height = `${Math.min(e.target.scrollHeight, 340)}px`;
+                      e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`;
                     }}
                     onPaste={(e) => {
                       const pastedImages = extractImagesFromClipboard(e.clipboardData);
@@ -433,22 +433,20 @@ export default function DashboardOverviewPage() {
                         void handleQuickCreateAndBuild();
                       }
                     }}
-                    placeholder="Describe the website to build, or press Ctrl+V to paste a screenshot (up to 10 images per 16h window)..."
-                    className="w-full min-h-[120px] max-h-[340px] bg-transparent text-[13px] leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-y overflow-y-auto py-1"
+                    placeholder="Describe the website you want Buildora AI to build..."
+                    className="w-full min-h-[56px] max-h-[200px] bg-transparent text-xs leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-y overflow-y-auto py-0.5"
                   />
 
-                  <div className="pt-1 border-t border-[#ECEEF1]">
-                    <ImageAttachmentTray
-                      attachments={quickAttachments}
-                      onRemove={(idx) =>
-                        setQuickAttachments((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      imagesRemaining={imagesRemaining}
-                      maxImages={maxImages}
-                      nextImageResetAt={nextImageResetAt}
-                      compact
-                    />
-                  </div>
+                  <ImageAttachmentTray
+                    attachments={quickAttachments}
+                    onRemove={(idx) =>
+                      setQuickAttachments((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    imagesRemaining={imagesRemaining}
+                    maxImages={maxImages}
+                    nextImageResetAt={nextImageResetAt}
+                    compact
+                  />
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div className="flex flex-wrap items-center gap-2">

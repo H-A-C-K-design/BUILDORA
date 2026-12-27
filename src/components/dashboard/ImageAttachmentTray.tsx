@@ -75,7 +75,7 @@ export default function ImageAttachmentTray({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+      <div className="flex items-center gap-2 text-[10px]">
         <span
           className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium ${
             exhausted
@@ -91,11 +91,6 @@ export default function ImageAttachmentTray({
             {imagesRemaining}/{maxImages} images
             {exhausted && countdown ? ` · resets in ${countdown}` : exhausted ? " · 16h cooldown" : ""}
           </span>
-        </span>
-        <span className="text-[#9CA3AF]">
-          {exhausted
-            ? "Image quota resets 16h after reaching 0"
-            : "Tip: Paste screenshots with Ctrl+V"}
         </span>
       </div>
     </div>

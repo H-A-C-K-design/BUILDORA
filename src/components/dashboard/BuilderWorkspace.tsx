@@ -925,12 +925,12 @@ export default function BuilderWorkspace({
               >
                 <textarea
                   ref={promptTextareaRef}
-                  rows={3}
+                  rows={2}
                   value={promptInput}
                   onChange={(e) => {
                     setPromptInput(e.target.value);
                     e.target.style.height = "auto";
-                    e.target.style.height = `${Math.min(e.target.scrollHeight, 240)}px`;
+                    e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
                   }}
                   onPaste={(e) => {
                     const pastedImages = extractImagesFromClipboard(e.clipboardData);
@@ -945,8 +945,8 @@ export default function BuilderWorkspace({
                       void sendPrompt(promptInput);
                     }
                   }}
-                  placeholder="Describe what to build, or press Ctrl+V to paste a screenshot..."
-                  className="w-full min-h-[84px] max-h-[240px] text-[13px] leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-y overflow-y-auto py-1"
+                  placeholder="Describe what to build or modify..."
+                  className="w-full min-h-[52px] max-h-[160px] text-xs leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-y overflow-y-auto py-0.5"
                 />
 
                 <div className="pt-1.5 border-t border-[#F3F4F6]">
