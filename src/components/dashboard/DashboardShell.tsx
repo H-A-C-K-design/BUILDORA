@@ -23,8 +23,6 @@ import {
   HelpCircle,
   Search,
   Bell,
-  ChevronLeft,
-  ChevronRight,
   ChevronDown,
   ChevronUp,
   Coins,
@@ -65,7 +63,7 @@ export default function DashboardShell({
 }: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [libraryExpanded, setLibraryExpanded] = useState(true);
   const [toolsExpanded, setToolsExpanded] = useState(true);
@@ -272,9 +270,13 @@ export default function DashboardShell({
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         <div className="flex flex-col min-h-0 flex-1">
-          {/* Brand + Collapse Toggle */}
-          <div className="h-16 px-4 flex items-center justify-between">
-            {(!collapsed || mobileMenuOpen) && (
+          {/* Brand (compact logo rail by default on desktop; click logo to toggle sidebar) */}
+          <div
+            className={`h-16 flex items-center ${
+              collapsed && !mobileMenuOpen ? "lg:justify-center px-2" : "justify-between px-4"
+            }`}
+          >
+            {mobileMenuOpen ? (
               <Link
                 href="/"
                 onClick={() => setMobileMenuOpen(false)}
@@ -284,6 +286,19 @@ export default function DashboardShell({
                 <BuildoraLogo size={30} priority />
                 <span>BUILDORA</span>
               </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCollapsed((v) => !v)}
+                className={`hidden lg:inline-flex items-center rounded-xl p-1.5 hover:bg-white/80 transition-colors cursor-pointer ${
+                  collapsed ? "justify-center" : "gap-2 font-wordmark text-sm tracking-[0.06em] text-[#111827]"
+                }`}
+                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              >
+                <BuildoraLogo size={30} priority />
+                {!collapsed && <span>BUILDORA</span>}
+              </button>
             )}
             <button
               type="button"
@@ -292,18 +307,6 @@ export default function DashboardShell({
               aria-label="Close navigation menu"
             >
               <X className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setCollapsed((v) => !v)}
-              className="hidden lg:inline-flex p-1.5 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer ml-auto shadow-2xs"
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
-              {collapsed ? (
-                <ChevronRight className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronLeft className="w-3.5 h-3.5" />
-              )}
             </button>
           </div>
 
