@@ -1,6 +1,35 @@
+import { createRequire } from "node:module";
 import * as esbuild from "esbuild";
 import * as LucideIcons from "lucide-react";
 import type { ProjectFileInput } from "@/lib/security/scanner";
+
+type TypeScriptApi = typeof import("typescript");
+
+let cachedTs: TypeScriptApi | null | undefined;
+function loadTypeScript(): TypeScriptApi | null {
+  if (cachedTs !== undefined) return cachedTs;
+  try {
+    const req = createRequire(import.meta.url);
+    cachedTs = req("typescript") as TypeScriptApi;
+  } catch {
+    cachedTs = null;
+  }
+  return cachedTs;
+}
+
+const AMBIENT_ALLOWED_NAMES = new Set([
+  "React",
+  "JSX",
+  "NodeJS",
+  "process",
+  "require",
+  "module",
+  "exports",
+  "global",
+  "Buffer",
+  "__dirname",
+  "__filename",
+]);
 
 const VALID_LUCIDE_EXPORTS = new Set(Object.keys(LucideIcons));
 
@@ -95,6 +124,91 @@ export function validateLucideImports(
     }
   }
   return errors;
+}
+
+export function validateUndeclaredIdentifiers(
+  files: ProjectFileInput[]
+): Array<{ file: string; line: number; text: string }> {
+  const ts = loadTypeScript();
+  if (!ts) return [];
+
+  const sourceFiles = files.filter(
+    (f) =>
+      /\.(tsx|ts|jsx|js)$/.test(f.path) &&
+      !f.path.startsWith("api/") &&
+      !f.path.startsWith("src/app/api/")
+  );
+  if (sourceFiles.length === 0) return [];
+
+  const virtualFiles = new Map<string, string>();
+  const pathLookup = new Map<string, string>();
+  for (const f of sourceFiles) {
+    const norm = normalizePath(f.path);
+    const vPath = `/${norm}`;
+    virtualFiles.set(vPath, f.content);
+    pathLookup.set(vPath, norm);
+  }
+  const ambientPath = "/__buildora_ambient__.d.ts";
+  virtualFiles.set(
+    ambientPath,
+    "declare var React: any;\ndeclare namespace JSX { interface IntrinsicElements { [elemName: string]: any; } }\n"
+  );
+
+  const compilerOptions = {
+    jsx: ts.JsxEmit.ReactJSX,
+    target: ts.ScriptTarget.ES2020,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    allowJs: true,
+    skipLibCheck: true,
+    noEmit: true,
+    lib: ["lib.es2020.d.ts", "lib.dom.d.ts"],
+  };
+
+  try {
+    const host = ts.createCompilerHost(compilerOptions);
+    const origGetSourceFile = host.getSourceFile.bind(host);
+    const origFileExists = host.fileExists.bind(host);
+    host.fileExists = (p) => virtualFiles.has(p) || origFileExists(p);
+    host.readFile = (p) => virtualFiles.get(p) ?? ts.sys.readFile(p);
+    host.getSourceFile = (p, lang) => {
+      const content = virtualFiles.get(p);
+      if (content !== undefined) {
+        return ts.createSourceFile(p, content, lang, true);
+      }
+      return origGetSourceFile(p, lang);
+    };
+
+    const program = ts.createProgram(Array.from(virtualFiles.keys()), compilerOptions, host);
+    const diags = ts.getPreEmitDiagnostics(program);
+    const errors: Array<{ file: string; line: number; text: string }> = [];
+    const seen = new Set<string>();
+
+    for (const d of diags) {
+      if (d.code !== 2304 && d.code !== 2552) continue;
+      if (!d.file) continue;
+      const origPath = pathLookup.get(d.file.fileName);
+      if (!origPath) continue;
+      const message = ts.flattenDiagnosticMessageText(d.messageText, " ");
+      const missingName = message.match(/Cannot find name '([^']+)'/)?.[1];
+      if (missingName && AMBIENT_ALLOWED_NAMES.has(missingName)) continue;
+      const pos = d.start !== undefined ? d.file.getLineAndCharacterOfPosition(d.start) : null;
+      const line = pos ? pos.line + 1 : 1;
+      const sig = `${origPath}:${line}:${missingName || message}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      errors.push({
+        file: origPath,
+        line,
+        text: missingName
+          ? `Undeclared identifier "${missingName}" (${message}). Define, compute, or import "${missingName}" before referencing it.`
+          : message,
+      });
+    }
+    return errors;
+  } catch {
+    return [];
+  }
 }
 
 export interface BundleCompileResult {

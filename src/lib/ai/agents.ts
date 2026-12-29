@@ -36,6 +36,7 @@ import {
   bundleProjectPreview,
   repairLucideImports,
   validateLucideImports,
+  validateUndeclaredIdentifiers,
 } from "@/lib/preview/bundler";
 import {
   computeOverallRisk,
@@ -1054,16 +1055,23 @@ ${existingFilesContext}`;
 
     let bundleResult = await bundleProjectPreview(currentFiles, project.name);
     let strictLucideErrors = validateLucideImports(currentFiles);
+    let undeclaredErrors = bundleResult.success
+      ? validateUndeclaredIdentifiers(currentFiles)
+      : [];
 
     for (
       let pass = 1;
       pass <= MAX_REPAIR_PASSES &&
-      (!bundleResult.success || strictLucideErrors.length > 0) &&
+      (!bundleResult.success || strictLucideErrors.length > 0 || undeclaredErrors.length > 0) &&
       !opts.signal?.aborted &&
       !opts.onlyAgent;
       pass += 1
     ) {
-      const combinedErrors = [...bundleResult.errors, ...strictLucideErrors];
+      const combinedErrors = [
+        ...bundleResult.errors,
+        ...strictLucideErrors,
+        ...undeclaredErrors,
+      ];
       const fileGroups = groupErrorsByFile(combinedErrors, currentFiles).slice(0, 3);
       if (fileGroups.length === 0) break;
 
@@ -1155,6 +1163,9 @@ ${existingFilesContext}`;
       if (!updatedInPass) break;
       bundleResult = await bundleProjectPreview(currentFiles, project.name);
       strictLucideErrors = validateLucideImports(currentFiles);
+      undeclaredErrors = bundleResult.success
+        ? validateUndeclaredIdentifiers(currentFiles)
+        : [];
     }
 
     if (autoFixedPaths.size > 0 && !opts.onlyAgent) {
@@ -1171,7 +1182,11 @@ ${existingFilesContext}`;
       };
     }
 
-    const allTestErrors = [...bundleResult.errors, ...strictLucideErrors];
+    const allTestErrors = [
+      ...bundleResult.errors,
+      ...strictLucideErrors,
+      ...undeclaredErrors,
+    ];
     const testsPassed = bundleResult.success && allTestErrors.length === 0;
     const remainingErrors = allTestErrors.length;
     const testSummary = testsPassed

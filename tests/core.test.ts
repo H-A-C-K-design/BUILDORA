@@ -6,7 +6,11 @@ import assert from "node:assert/strict";
 import * as esbuild from "esbuild";
 import { encryptSecret, decryptSecret, maskSecret } from "../src/lib/crypto.ts";
 import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/scanner.ts";
-import { bundleProjectPreview, validateLucideImports } from "../src/lib/preview/bundler.ts";
+import {
+  bundleProjectPreview,
+  validateLucideImports,
+  validateUndeclaredIdentifiers,
+} from "../src/lib/preview/bundler.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
 import {
   CREDIT_RESET_WINDOW_MS,
@@ -1161,4 +1165,37 @@ test("Positive response & explanation rules apply across planner, builder, and e
   });
   assert.equal(fallback.includes("Great — I completed the requested update"), true);
   assert.equal(fallback.includes("### Verification"), true);
+});
+
+test("Undeclared identifier check catches missing runtime variables without false positives", () => {
+  const broken = validateUndeclaredIdentifiers([
+    {
+      path: "src/App.tsx",
+      language: "typescript",
+      content: `import React, { useState } from "react";
+import { Bell } from "lucide-react";
+export default function App() {
+  const [alerts] = useState([{ severity: "Critical" }]);
+  return <button><Bell /> {criticalAlertsCount + highAlertsCount}</button>;
+}`,
+    },
+  ]);
+  assert.equal(broken.some((e) => e.text.includes("criticalAlertsCount")), true);
+  assert.equal(broken.some((e) => e.text.includes("highAlertsCount")), true);
+
+  const clean = validateUndeclaredIdentifiers([
+    {
+      path: "src/App.tsx",
+      language: "typescript",
+      content: `import React, { useState } from "react";
+import { Bell } from "lucide-react";
+export default function App() {
+  const [alerts] = useState([{ severity: "Critical" }, { severity: "High" }]);
+  const criticalAlertsCount = alerts.filter((a) => a.severity === "Critical").length;
+  const highAlertsCount = alerts.filter((a) => a.severity === "High").length;
+  return <button onClick={() => console.log(window.location.href)}><Bell /> {criticalAlertsCount + highAlertsCount}</button>;
+}`,
+    },
+  ]);
+  assert.deepEqual(clean, []);
 });
