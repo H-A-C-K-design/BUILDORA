@@ -24,6 +24,11 @@ import {
   ANIMATION_CATEGORIES,
 } from "../src/lib/editor/animation-catalog.ts";
 import {
+  JITTER_TEMPLATES_URL,
+  MOTION_TEMPLATE_CATEGORIES,
+  MOTION_TEMPLATES,
+} from "../src/lib/editor/motion-templates.ts";
+import {
   buildBaseMonacoExtraLibs,
   collectExtraPackageDeclarations,
   getMonacoLanguage,
@@ -1046,6 +1051,58 @@ test("500-animation catalog covers 25 categories x 20 effects with valid lucide 
         false,
         `Non-fade effect .${item.bldClassName} should not fall back to bldFadeIn`
       );
+    }
+  }
+});
+
+test("14 Jitter-inspired motion templates validate cleanly against lucide-react, esbuild, and buildora-animations.css", async () => {
+  assert.equal(MOTION_TEMPLATES.length, 14);
+  assert.equal(MOTION_TEMPLATE_CATEGORIES.length, 15);
+  assert.equal(JITTER_TEMPLATES_URL, "https://jitter.video/templates/");
+
+  const ids = new Set<string>();
+  const exportNames = new Set<string>();
+  const fileNames = new Set<string>();
+  const categories = new Set<string>();
+
+  for (let i = 0; i < MOTION_TEMPLATES.length; i += 1) {
+    const item = MOTION_TEMPLATES[i];
+    assert.equal(item.number, i + 1);
+    assert.equal(item.referenceUrl, JITTER_TEMPLATES_URL);
+    assert.equal(ids.has(item.id), false, `Duplicate id: ${item.id}`);
+    assert.equal(exportNames.has(item.exportName), false, `Duplicate exportName: ${item.exportName}`);
+    assert.equal(fileNames.has(item.fileName), false, `Duplicate fileName: ${item.fileName}`);
+    assert.equal(categories.has(item.category), false, `Duplicate category: ${item.category}`);
+    ids.add(item.id);
+    exportNames.add(item.exportName);
+    fileNames.add(item.fileName);
+    categories.add(item.category);
+  }
+
+  for (const cat of MOTION_TEMPLATE_CATEGORIES.slice(1)) {
+    assert.equal(categories.has(cat), true, `Missing template for category ${cat}`);
+  }
+
+  const lucideErrors = validateLucideImports(
+    MOTION_TEMPLATES.map((item) => ({
+      path: item.fileName,
+      language: "typescript",
+      content: item.code,
+    }))
+  );
+  assert.deepEqual(lucideErrors, []);
+
+  const cssPath = path.resolve("src/lib/editor/animations/buildora-animations.css");
+  const cssText = fs.readFileSync(cssPath, "utf8");
+
+  for (const item of MOTION_TEMPLATES) {
+    await esbuild.transform(item.code, {
+      loader: "tsx",
+      sourcefile: item.fileName,
+    });
+    for (const cls of item.bldClasses) {
+      const ruleRe = new RegExp(`\\.${cls}\\s*\\{`);
+      assert.equal(ruleRe.test(cssText), true, `Missing CSS class .${cls} used by ${item.name}`);
     }
   }
 });
