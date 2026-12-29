@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
+import * as esbuild from "esbuild";
 import { encryptSecret, decryptSecret, maskSecret } from "../src/lib/crypto.ts";
 import { runStaticSecurityScan, computeOverallRisk } from "../src/lib/security/scanner.ts";
 import { bundleProjectPreview, validateLucideImports } from "../src/lib/preview/bundler.ts";
@@ -14,6 +15,10 @@ import {
   formatResetCountdown,
   MAX_WINDOW_CREDITS,
 } from "../src/lib/credits.ts";
+import {
+  COMPONENT_CATALOG,
+  COMPONENT_CATEGORIES,
+} from "../src/lib/editor/component-catalog.ts";
 import {
   buildBaseMonacoExtraLibs,
   collectExtraPackageDeclarations,
@@ -933,4 +938,49 @@ test("Screenshot attachment helpers normalize MIME, strip data URLs, and include
   assert.equal(isImageAttachment({ mimeType: "image/svg+xml", base64Data: "abc" }), false);
   assert.equal(SCREENSHOT_ANALYSIS_RULES.includes("UI design, website, wireframe"), true);
   assert.equal(SCREENSHOT_ANALYSIS_RULES.includes("error message, broken layout"), true);
+});
+
+test("200-component catalog covers 20 categories x 10 items with valid lucide icons and TSX syntax", async () => {
+  assert.equal(COMPONENT_CATALOG.length, 200);
+  assert.equal(COMPONENT_CATEGORIES.length, 21);
+
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  const exportNames = new Set<string>();
+  const files = new Set<string>();
+  const counts = new Map<string, number>();
+
+  for (let i = 0; i < COMPONENT_CATALOG.length; i += 1) {
+    const item = COMPONENT_CATALOG[i];
+    assert.equal(item.number, i + 1);
+    assert.equal(ids.has(item.id), false, `Duplicate id: ${item.id}`);
+    assert.equal(names.has(item.name), false, `Duplicate name: ${item.name}`);
+    assert.equal(exportNames.has(item.exportName), false, `Duplicate exportName: ${item.exportName}`);
+    assert.equal(files.has(item.fileName), false, `Duplicate fileName: ${item.fileName}`);
+    ids.add(item.id);
+    names.add(item.name);
+    exportNames.add(item.exportName);
+    files.add(item.fileName);
+    counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+  }
+
+  for (const cat of COMPONENT_CATEGORIES.slice(1)) {
+    assert.equal(counts.get(cat), 10, `Expected 10 items in ${cat}`);
+  }
+
+  const lucideErrors = validateLucideImports(
+    COMPONENT_CATALOG.map((item) => ({
+      path: item.fileName,
+      language: "typescript",
+      content: item.code,
+    }))
+  );
+  assert.deepEqual(lucideErrors, []);
+
+  for (const item of COMPONENT_CATALOG) {
+    await esbuild.transform(item.code, {
+      loader: "tsx",
+      sourcefile: item.fileName,
+    });
+  }
 });
