@@ -145,6 +145,51 @@ export interface FirestoreAgentTask {
   completed_at: string | null;
 }
 
+export interface FirestoreProjectRequirements {
+  id: string;
+  project_id: string;
+  user_id: string;
+  conversation_id: string | null;
+  state: string;
+  completeness_status: string;
+  requirements: Record<string, unknown>;
+  plan: Record<string, unknown> | null;
+  updated_at: string;
+  created_at: string;
+}
+
+export interface FirestoreClarificationQuestion {
+  id: string;
+  project_id: string;
+  user_id: string;
+  conversation_id: string;
+  batch_id: string;
+  field: string;
+  title: string;
+  explanation: string;
+  input_type: string;
+  options: Array<{ value: string; label: string; description?: string; recommended?: boolean }>;
+  recommended_value: string | string[] | null;
+  required: boolean;
+  status: "pending" | "answered" | "skipped";
+  answer: string | string[] | number | boolean | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FirestoreGenerationJob {
+  id: string;
+  project_id: string;
+  user_id: string;
+  conversation_id: string;
+  state: string;
+  summary: string;
+  changed_files: string[];
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export async function ensureUserDocuments(opts: {
   uid: string;
   email: string;
@@ -381,6 +426,10 @@ export async function deleteProjectCascade(projectId: string) {
     "conversations",
     "messages",
     "agent_tasks",
+    "project_requirements",
+    "clarification_questions",
+    "clarification_answers",
+    "generation_jobs",
     "database_connections",
     "deployments",
     "security_scans",
@@ -560,4 +609,206 @@ export async function recordAiUsage(opts: {
     credits_delta: actualDeducted,
     created_at: nowIso(),
   });
+}
+
+export async function getProjectRequirementsDoc(
+  projectId: string,
+  userId: string
+): Promise<FirestoreProjectRequirements | null> {
+  const db = getAdminDb();
+  const doc = await db.collection("project_requirements").doc(projectId).get();
+  if (!doc.exists) return null;
+  const data = doc.data() as Omit<FirestoreProjectRequirements, "id">;
+  if (data.user_id !== userId) return null;
+  return { id: doc.id, ...data };
+}
+
+export async function upsertProjectRequirementsDoc(opts: {
+  projectId: string;
+  userId: string;
+  conversationId: string | null;
+  state: string;
+  completenessStatus: string;
+  requirements: Record<string, unknown>;
+  plan: Record<string, unknown> | null;
+}): Promise<FirestoreProjectRequirements> {
+  const db = getAdminDb();
+  const ref = db.collection("project_requirements").doc(opts.projectId);
+  const existing = await ref.get();
+  const ts = nowIso();
+  const docData: Omit<FirestoreProjectRequirements, "id"> = {
+    project_id: opts.projectId,
+    user_id: opts.userId,
+    conversation_id: opts.conversationId,
+    state: opts.state,
+    completeness_status: opts.completenessStatus,
+    requirements: opts.requirements,
+    plan: opts.plan,
+    created_at: existing.exists ? (existing.data()?.created_at as string) || ts : ts,
+    updated_at: ts,
+  };
+  await ref.set(docData);
+  return { id: opts.projectId, ...docData };
+}
+
+export async function listClarificationQuestions(
+  projectId: string,
+  userId: string
+): Promise<FirestoreClarificationQuestion[]> {
+  const db = getAdminDb();
+  const snap = await db
+    .collection("clarification_questions")
+    .where("project_id", "==", projectId)
+    .get();
+  return snap.docs
+    .map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<FirestoreClarificationQuestion, "id">),
+    }))
+    .filter((q) => q.user_id === userId)
+    .sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
+}
+
+export async function saveClarificationQuestions(opts: {
+  projectId: string;
+  userId: string;
+  conversationId: string;
+  questions: Array<{
+    id: string;
+    batchId: string;
+    field: string;
+    title: string;
+    explanation: string;
+    inputType: string;
+    options: Array<{ value: string; label: string; description?: string; recommended?: boolean }>;
+    recommendedValue?: string | string[] | null;
+    required: boolean;
+    status: "pending" | "answered" | "skipped";
+    answer?: string | string[] | number | boolean | null;
+  }>;
+}): Promise<void> {
+  if (opts.questions.length === 0) return;
+  const db = getAdminDb();
+  const ts = nowIso();
+  const batch = db.batch();
+  for (const q of opts.questions) {
+    const docId = `${opts.projectId}__${q.id}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    batch.set(db.collection("clarification_questions").doc(docId), {
+      project_id: opts.projectId,
+      user_id: opts.userId,
+      conversation_id: opts.conversationId,
+      batch_id: q.batchId,
+      field: q.field,
+      title: q.title,
+      explanation: q.explanation,
+      input_type: q.inputType,
+      options: q.options,
+      recommended_value: q.recommendedValue ?? null,
+      required: Boolean(q.required),
+      status: q.status,
+      answer: q.answer ?? null,
+      created_at: ts,
+      updated_at: ts,
+    });
+  }
+  await batch.commit();
+}
+
+export async function recordClarificationAnswers(opts: {
+  projectId: string;
+  userId: string;
+  conversationId: string;
+  answers: Array<{
+    questionId: string;
+    skipped?: boolean;
+    value?: string | string[] | number | boolean | null;
+  }>;
+}): Promise<void> {
+  if (opts.answers.length === 0) return;
+  const db = getAdminDb();
+  const ts = nowIso();
+  const batch = db.batch();
+  for (const ans of opts.answers) {
+    const qDocId = `${opts.projectId}__${ans.questionId}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    batch.set(
+      db.collection("clarification_questions").doc(qDocId),
+      {
+        status: ans.skipped ? "skipped" : "answered",
+        answer: ans.skipped ? null : (ans.value ?? null),
+        updated_at: ts,
+      },
+      { merge: true }
+    );
+    const ansRef = db.collection("clarification_answers").doc();
+    batch.set(ansRef, {
+      project_id: opts.projectId,
+      user_id: opts.userId,
+      conversation_id: opts.conversationId,
+      question_id: ans.questionId,
+      skipped: Boolean(ans.skipped),
+      value: ans.value ?? null,
+      created_at: ts,
+    });
+  }
+  await batch.commit();
+}
+
+export async function createGenerationJob(opts: {
+  projectId: string;
+  userId: string;
+  conversationId: string;
+  state: string;
+  summary: string;
+}): Promise<FirestoreGenerationJob> {
+  const db = getAdminDb();
+  const ts = nowIso();
+  const data: Omit<FirestoreGenerationJob, "id"> = {
+    project_id: opts.projectId,
+    user_id: opts.userId,
+    conversation_id: opts.conversationId,
+    state: opts.state,
+    summary: opts.summary,
+    changed_files: [],
+    error_message: null,
+    created_at: ts,
+    updated_at: ts,
+  };
+  const ref = await db.collection("generation_jobs").add(data);
+  return { id: ref.id, ...data };
+}
+
+export async function updateGenerationJob(
+  jobId: string,
+  updates: Partial<{
+    state: string;
+    summary: string;
+    changed_files: string[];
+    error_message: string | null;
+  }>
+): Promise<void> {
+  const db = getAdminDb();
+  await db
+    .collection("generation_jobs")
+    .doc(jobId)
+    .update({
+      ...updates,
+      updated_at: nowIso(),
+    })
+    .catch(() => {});
+}
+
+export async function getLatestGenerationJob(
+  projectId: string,
+  userId: string
+): Promise<FirestoreGenerationJob | null> {
+  const db = getAdminDb();
+  const snap = await db
+    .collection("generation_jobs")
+    .where("project_id", "==", projectId)
+    .get();
+  const items = snap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreGenerationJob, "id">) }))
+    .filter((j) => j.user_id === userId)
+    .sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
+  return items[0] ?? null;
 }

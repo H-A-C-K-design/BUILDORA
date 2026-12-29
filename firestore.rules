@@ -45,6 +45,10 @@ rules_version = '2';
 //   14. security_findings     - Automated security finding records
 //   15. password_reset_tokens - Password reset token storage
 //   16. gpu_api_keys          - Partner GPU API key hashes (stores `key_hash`)
+//   17. project_requirements  - Structured extracted/confirmed project requirements per user & project
+//   18. clarification_questions - Dynamic AI clarification questions & state per project/conversation
+//   19. clarification_answers - User answers and skipped markers linked to clarification questions
+//   20. generation_jobs       - Persistent generation state machine job tracking and status history
 //   *   /{document=**}        - Catch-all deny for any other collection or subcollection
 //
 // ===============================================================
@@ -129,6 +133,26 @@ service cloud.firestore {
 
     // 16. gpu_api_keys: Server Admin SDK only (protects `key_hash`)
     match /gpu_api_keys/{keyId} {
+      allow read, write: if false;
+    }
+
+    // 17. project_requirements: Server Admin SDK only (protects per-user/project extracted & confirmed requirements)
+    match /project_requirements/{reqId} {
+      allow read, write: if false;
+    }
+
+    // 18. clarification_questions: Server Admin SDK only (protects AI clarification questions & state)
+    match /clarification_questions/{questionId} {
+      allow read, write: if false;
+    }
+
+    // 19. clarification_answers: Server Admin SDK only (protects user clarification answers & skipped markers)
+    match /clarification_answers/{answerId} {
+      allow read, write: if false;
+    }
+
+    // 20. generation_jobs: Server Admin SDK only (protects generation state machine job tracking & status history)
+    match /generation_jobs/{jobId} {
       allow read, write: if false;
     }
 

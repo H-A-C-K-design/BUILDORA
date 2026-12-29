@@ -1,13 +1,27 @@
 import { getAdminDb } from "@/lib/firebase/admin";
 import {
+  createGenerationJob,
   createProjectVersionSnapshot,
   deleteProjectFile,
   getOwnedProject,
+  getProjectRequirementsDoc,
   listProjectFiles,
   nowIso,
   recordAiUsage,
+  updateGenerationJob,
   upsertProjectFile,
+  upsertProjectRequirementsDoc,
 } from "@/lib/db/firestore-store";
+import {
+  buildCatalogImportContext,
+  resolveCatalogFilesToMaterialize,
+  type MaterializedCatalogFile,
+} from "@/lib/architect/catalog-matcher";
+import type {
+  ArchitectState,
+  ProjectRequirements,
+  ProjectSpecificationPlan,
+} from "@/lib/architect/types";
 import {
   resolveUserProviderKey,
   runTextModel,
@@ -65,6 +79,7 @@ export interface GeneratedFileChange {
 
 export interface AgentStreamEvent {
   type:
+    | "state.changed"
     | "agent.status"
     | "model.switched"
     | "plan.ready"
@@ -203,6 +218,9 @@ export async function* orchestrateBuildWorkflow(opts: {
   attachments?: MultimodalAttachment[];
   previousInteractionId?: string | null;
   onlyAgent?: AgentName;
+  selectedCatalogIds?: string[];
+  approvedPlan?: ProjectSpecificationPlan | null;
+  requirements?: ProjectRequirements | null;
   signal?: AbortSignal;
 }): AsyncGenerator<AgentStreamEvent> {
   const db = getAdminDb();
@@ -211,15 +229,64 @@ export async function* orchestrateBuildWorkflow(opts: {
     throw new Error("Project not found.");
   }
 
-  const [existingFilesRaw, historySnap] = await Promise.all([
+  const [existingFilesRaw, historySnap, reqDoc] = await Promise.all([
     listProjectFiles(opts.projectId, opts.userId),
     db.collection("messages").where("conversation_id", "==", opts.conversationId).get(),
+    getProjectRequirementsDoc(opts.projectId, opts.userId),
   ]);
   const existingFiles: ProjectFileInput[] = existingFilesRaw.map((f) => ({
     path: f.path,
     language: f.language,
     content: f.content,
   }));
+  const activeRequirements =
+    opts.requirements ??
+    ((reqDoc?.requirements ?? null) as ProjectRequirements | null);
+  const activeApprovedPlan =
+    opts.approvedPlan ??
+    ((reqDoc?.plan ?? null) as ProjectSpecificationPlan | null);
+
+  const job = await createGenerationJob({
+    projectId: opts.projectId,
+    userId: opts.userId,
+    conversationId: opts.conversationId,
+    state: "CREATING_PROJECT_PLAN",
+    summary: "Starting Buildora generation workflow",
+  });
+
+  const emitState = async (state: ArchitectState, summary: string, extra?: { changedFiles?: string[]; errorMessage?: string | null }) => {
+    await updateGenerationJob(job.id, {
+      state,
+      summary,
+      ...(extra?.changedFiles ? { changed_files: extra.changedFiles } : {}),
+      ...(extra?.errorMessage !== undefined ? { error_message: extra.errorMessage } : {}),
+    });
+    const completeness =
+      state === "PREVIEW_READY"
+        ? "Preview available"
+        : state === "FAILED"
+        ? "Validation required"
+        : state === "CANCELLED"
+        ? "Needs clarification"
+        : "Generation in progress";
+    if (reqDoc || activeRequirements) {
+      await upsertProjectRequirementsDoc({
+        projectId: opts.projectId,
+        userId: opts.userId,
+        conversationId: opts.conversationId,
+        state,
+        completenessStatus: completeness,
+        requirements: (activeRequirements ?? reqDoc?.requirements ?? {}) as Record<string, unknown>,
+        plan: (activeApprovedPlan ?? reqDoc?.plan ?? null) as Record<string, unknown> | null,
+      }).catch(() => {});
+    }
+    return {
+      type: "state.changed" as const,
+      data: { jobId: job.id, state, completenessStatus: completeness, summary },
+    };
+  };
+
+  yield await emitState("CREATING_PROJECT_PLAN", "Analyzing prompt, approved plan, and Buildora components...");
   const isFollowUp = existingFiles.length > 0;
   const historyMessages: ConversationMessageLike[] = historySnap.docs
     .map((d) => d.data() as ConversationMessageLike & { user_id?: string })
@@ -601,8 +668,59 @@ ${
     }
   }
 
+  // STEP 2.5: MATERIALIZE SELECTED BUILDORA CATALOG COMPONENTS, ANIMATIONS & TEMPLATES
+  let materializedCatalogFiles: MaterializedCatalogFile[] = [];
+  let catalogImportContext = "";
+  const explicitCatalogIds = opts.selectedCatalogIds ?? [];
+  const hasCatalogSelection =
+    explicitCatalogIds.length > 0 ||
+    Boolean(activeRequirements?.selectedComponents?.length) ||
+    Boolean(activeRequirements?.selectedAnimations?.length) ||
+    Boolean(activeRequirements?.selectedMotionTemplates?.length);
+
+  if (!opts.onlyAgent && hasCatalogSelection) {
+    materializedCatalogFiles = resolveCatalogFilesToMaterialize({
+      selectedIds: explicitCatalogIds,
+      components: activeRequirements?.selectedComponents,
+      animations: activeRequirements?.selectedAnimations,
+      templates: activeRequirements?.selectedMotionTemplates,
+    });
+    const existingByPath = new Set(existingFiles.map((f) => f.path));
+    for (const catFile of materializedCatalogFiles) {
+      if (existingByPath.has(catFile.path) && !explicitCatalogIds.includes(catFile.assetRef?.id ?? "")) {
+        continue;
+      }
+      await upsertProjectFile({
+        projectId: opts.projectId,
+        userId: opts.userId,
+        path: catFile.path,
+        language: catFile.language,
+        content: catFile.content,
+      });
+      if (!existingFiles.some((f) => f.path === catFile.path)) {
+        existingFiles.push({
+          path: catFile.path,
+          language: catFile.language,
+          content: catFile.content,
+        });
+      }
+      if (!finalChangedPaths.includes(catFile.path)) {
+        finalChangedPaths.push(catFile.path);
+      }
+      yield {
+        type: "file.updated",
+        data: { path: catFile.path, language: catFile.language, action: "upsert" },
+      };
+    }
+    catalogImportContext = buildCatalogImportContext(materializedCatalogFiles);
+  }
+
   // STEP 3 & 4: BACKEND + FRONTEND STREAMING GENERATION
   if (!opts.onlyAgent || opts.onlyAgent === "Frontend" || opts.onlyAgent === "Backend") {
+    yield await emitState(
+      "GENERATING_FILES",
+      "Generating responsive frontend, backend handlers, and importing Buildora components..."
+    );
     const activeAgent: AgentName = opts.onlyAgent === "Backend" ? "Backend" : "Frontend";
     const t0 = Date.now();
 
@@ -686,8 +804,10 @@ Current User Request:
 ${opts.prompt}
 ${hasImageAttachments ? `\nAttached Screenshots: ${imageAttachmentCount} image(s) attached — analyze every screenshot carefully and faithfully implement or fix what is shown.\n` : ""}
 Architecture Plan:
-${JSON.stringify(plan, null, 2)}
+${JSON.stringify(activeApprovedPlan ?? plan, null, 2)}
 
+${activeRequirements ? `Confirmed Project Requirements:\n${JSON.stringify(activeRequirements, null, 2)}\n` : ""}
+${catalogImportContext ? `${catalogImportContext}\n` : ""}
 ${generatedSchemaText ? `Generated Schema:\n${generatedSchemaText}\n` : ""}
 
 Current Project Files in Firestore:
@@ -978,7 +1098,9 @@ ${existingFilesContext}`;
       }
 
       finalAssistantSummary = cleanSummaryText;
-      finalChangedPaths = changedFiles.map((f) => f.path);
+      finalChangedPaths = Array.from(
+        new Set([...finalChangedPaths, ...changedFiles.map((f) => f.path)])
+      );
     } catch (err) {
       if (backendTaskId) {
         await recordAgentTask({
@@ -1030,6 +1152,7 @@ ${existingFilesContext}`;
 
   // STEP 5: TESTING AGENT (MULTI-PASS AI SELF-HEALING + ACCURACY VALIDATION)
   if (!opts.onlyAgent || opts.onlyAgent === "Testing") {
+    yield await emitState("BUILDING_APPLICATION", "Bundling workspace modules with esbuild...");
     const t0 = Date.now();
     const taskId = await recordAgentTask({
       projectId: opts.projectId,
@@ -1049,6 +1172,10 @@ ${existingFilesContext}`;
       },
     };
 
+    yield await emitState(
+      "RUNNING_TESTS",
+      "Running TypeScript undeclared-identifier, lucide-react icon, and build checks..."
+    );
     const MAX_REPAIR_PASSES = 3;
     let totalAutoFixes = 0;
     const autoFixedPaths = new Set<string>();
@@ -1316,6 +1443,18 @@ ${existingFilesContext}`;
     securitySummary: finalSecuritySummary,
   });
 
+  const finalState: ArchitectState =
+    finalTestSummary && /Found\s+\d+\s+remaining error/i.test(finalTestSummary)
+      ? "FAILED"
+      : "PREVIEW_READY";
+  yield await emitState(
+    finalState,
+    finalState === "PREVIEW_READY"
+      ? "Application built, validated, and ready in live preview."
+      : "Validation found remaining errors — inspect diagnostics or run Auto-Fix.",
+    { changedFiles: finalChangedPaths }
+  );
+
   // Persist assistant message in Firestore
   await db.collection("messages").add({
     conversation_id: opts.conversationId,
@@ -1325,7 +1464,12 @@ ${existingFilesContext}`;
     content: formattedAssistantMessage,
     attachments: [],
     agent_steps: {
+      messageType: "completion_summary",
+      state: finalState,
       changedFiles: finalChangedPaths,
+      importedComponents: materializedCatalogFiles
+        .filter((m) => m.assetRef)
+        .map((m) => ({ name: m.assetRef!.name, path: m.path, kind: m.assetRef!.kind })),
       planSummary: plan.summary ?? null,
     },
     model_used: finalModelUsed,
@@ -1336,8 +1480,13 @@ ${existingFilesContext}`;
   yield {
     type: "done",
     data: {
+      jobId: job.id,
+      state: finalState,
       assistantText: formattedAssistantMessage,
       changedFiles: finalChangedPaths,
+      importedComponents: materializedCatalogFiles
+        .filter((m) => m.assetRef)
+        .map((m) => ({ name: m.assetRef!.name, path: m.path, kind: m.assetRef!.kind })),
       modelUsed: finalModelUsed,
       totalTokens: totalTokensUsed,
     },

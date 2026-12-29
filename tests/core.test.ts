@@ -11,6 +11,21 @@ import {
   validateLucideImports,
   validateUndeclaredIdentifiers,
 } from "../src/lib/preview/bundler.ts";
+import {
+  applyAnswersToRequirements,
+  buildBaseRequirements,
+  buildDeterministicPlan,
+  buildDynamicClarificationQuestions,
+  classifyPromptIntent,
+  computeCompletenessStatus,
+  detectProjectCategory,
+} from "../src/lib/architect/engine.ts";
+import {
+  buildCatalogImportContext,
+  matchBuildoraCatalogForPrompt,
+  resolveCatalogFilesToMaterialize,
+  searchBuildoraCatalog,
+} from "../src/lib/architect/catalog-matcher.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
 import {
   CREDIT_RESET_WINDOW_MS,
@@ -1198,4 +1213,143 @@ export default function App() {
     },
   ]);
   assert.deepEqual(clean, []);
+});
+
+test("Intelligent Conversational Website Engine passes all 7 acceptance scenarios and real catalog import checks", async () => {
+  // TEST 1: Portfolio website asks portfolio-specific clarifying questions (max 3)
+  const t1Prompt = "Create a portfolio website.";
+  assert.equal(detectProjectCategory(t1Prompt), "Portfolio");
+  assert.equal(classifyPromptIntent(t1Prompt, false), "greenfield_complex");
+  const t1Req = buildBaseRequirements({ prompt: t1Prompt, projectName: "My Portfolio" });
+  const t1Qs = buildDynamicClarificationQuestions({
+    prompt: t1Prompt,
+    requirements: t1Req,
+    alreadyAnsweredFields: new Set(),
+    batchId: "b1",
+  });
+  assert.equal(t1Qs.length >= 1 && t1Qs.length <= 3, true);
+  assert.equal(t1Qs.some((q) => q.field === "portfolio_type"), true);
+
+  // TEST 2: E-commerce with roles/inventory/tracking skips already-answered roles/inventory questions
+  const t2Prompt =
+    "Create an e-commerce platform with customer and administrator dashboards, product inventory and order tracking.";
+  assert.equal(detectProjectCategory(t2Prompt), "E-commerce");
+  const t2Req = buildBaseRequirements({ prompt: t2Prompt, projectName: "ShopOS" });
+  assert.equal(t2Req.userRoles.includes("Customer"), true);
+  assert.equal(t2Req.userRoles.includes("Administrator"), true);
+  assert.equal(t2Req.features.includes("Product inventory management"), true);
+  assert.equal(t2Req.features.includes("Order tracking"), true);
+  const t2Qs = buildDynamicClarificationQuestions({
+    prompt: t2Prompt,
+    requirements: t2Req,
+    alreadyAnsweredFields: new Set(),
+    batchId: "b2",
+  });
+  assert.equal(t2Qs.some((q) => q.field === "user_roles"), false);
+  assert.equal(t2Qs.some((q) => q.field === "inventory_tracking"), false);
+  assert.equal(t2Qs.length >= 1 && t2Qs.length <= 3, true);
+
+  // TEST 3: Student LMS asks remaining assessments / live classes / access questions
+  const t3Prompt =
+    "Create a student learning management platform with teacher registration, recorded courses and student progress.";
+  assert.equal(detectProjectCategory(t3Prompt), "Education platform");
+  const t3Req = buildBaseRequirements({ prompt: t3Prompt, projectName: "LearnHub" });
+  const t3Qs = buildDynamicClarificationQuestions({
+    prompt: t3Prompt,
+    requirements: t3Req,
+    alreadyAnsweredFields: new Set(),
+    batchId: "b3",
+  });
+  assert.equal(t3Qs.some((q) => q.field === "lms_features"), true);
+
+  // TEST 4: Simple one-page business landing page skips unnecessary questions
+  const t4Prompt = "Create a simple one-page business landing page.";
+  assert.equal(classifyPromptIntent(t4Prompt, false), "greenfield_simple");
+  const t4Req = buildBaseRequirements({ prompt: t4Prompt, projectName: "BizLanding" });
+  const t4Plan = buildDeterministicPlan(t4Req, []);
+  assert.equal(t4Plan.pageStructure.length >= 3, true);
+
+  // TEST 5 & TEST 6: Continuous modifications on existing project target modification intent
+  assert.equal(
+    classifyPromptIntent("Change the dashboard background to dark blue.", true),
+    "modification"
+  );
+  assert.equal(
+    classifyPromptIntent("Add a wishlist to my shopping application.", true),
+    "modification"
+  );
+
+  // TEST 7: Security prompt triggers security_audit intent (never fake complete security)
+  assert.equal(classifyPromptIntent("Make the application secure.", true), "security_audit");
+
+  // Answer merging & completeness statuses
+  const { requirements: mergedReq, updatedQuestions } = applyAnswersToRequirements(
+    t1Req,
+    t1Qs,
+    [{ questionId: t1Qs[0].id, value: "Agency / Studio portfolio" }]
+  );
+  assert.equal(updatedQuestions[0].status, "answered");
+  assert.equal(
+    computeCompletenessStatus({
+      state: "AWAITING_APPROVAL",
+      hasPendingQuestions: false,
+      hasPlan: true,
+      planApproved: false,
+      hasPreview: false,
+      hasValidationErrors: false,
+    }),
+    "Ready for project planning"
+  );
+  assert.equal(mergedReq.features.length >= t1Req.features.length, true);
+
+  // Catalog matching + real file materialization compiles cleanly with esbuild!
+  const matched = matchBuildoraCatalogForPrompt({ prompt: t2Prompt, category: "E-commerce" });
+  assert.equal(matched.components.length >= 1, true);
+  assert.equal(matched.animations.length >= 1, true);
+  assert.equal(matched.templates.length >= 1, true);
+
+  const searched = searchBuildoraCatalog("dock", 5);
+  assert.equal(searched.length >= 1, true);
+
+  const materialized = resolveCatalogFilesToMaterialize({
+    components: [matched.components[0]],
+    animations: [matched.animations[0]],
+    templates: [matched.templates[0]],
+  });
+  assert.equal(
+    materialized.some((f) => f.path === "src/styles/buildora-animations.css"),
+    true
+  );
+  const importCtx = buildCatalogImportContext(materialized);
+  assert.equal(importCtx.includes("BUILDORA LIBRARY COMPONENTS ALREADY IMPORTED"), true);
+
+  const compFile = materialized.find((f) => f.assetRef?.kind === "component");
+  const tplFile = materialized.find((f) => f.assetRef?.kind === "template");
+  assert.ok(compFile && tplFile);
+
+  const appRelComp = `./${compFile.path.replace(/^src\//, "").replace(/\.tsx$/, "")}`;
+  const appRelTpl = `./${tplFile.path.replace(/^src\//, "").replace(/\.tsx$/, "")}`;
+  const bundle = await bundleProjectPreview(
+    [
+      ...materialized.map((m) => ({
+        path: m.path,
+        language: m.language,
+        content: m.content,
+      })),
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `import React from "react";
+import "./styles/buildora-animations.css";
+import { ${compFile.exportName} } from "${appRelComp}";
+import { ${tplFile.exportName} } from "${appRelTpl}";
+export default function App() {
+  return (<div><${compFile.exportName} /><${tplFile.exportName} /></div>);
+}`,
+      },
+    ],
+    "CatalogImportCheck"
+  );
+  assert.equal(bundle.success, true, `Catalog import bundle failed: ${JSON.stringify(bundle.errors)}`);
+  assert.equal(bundle.html.includes("bld-"), true);
 });

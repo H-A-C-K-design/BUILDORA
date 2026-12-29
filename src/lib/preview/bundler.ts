@@ -657,7 +657,7 @@ if (RootComponent) {
 
       build.onLoad({ filter: /.*/, namespace: "empty-css" }, () => ({
         contents: "",
-        loader: "css",
+        loader: "js",
       }));
 
       build.onLoad({ filter: /.*/, namespace: "virtual" }, async (args) => {
@@ -669,7 +669,9 @@ if (RootComponent) {
           return { errors: [{ text: `File not found in project: ${args.path}` }] };
         }
         if (file.path.endsWith(".css")) {
-          return { contents: "", loader: "css" };
+          // CSS files are collected separately and inlined into <style> in the preview HTML;
+          // returning loader: "js" avoids esbuild's "without an output path configured" error.
+          return { contents: "", loader: "js" };
         }
         const ext = file.path.split(".").pop()?.toLowerCase();
         const loader: esbuild.Loader =

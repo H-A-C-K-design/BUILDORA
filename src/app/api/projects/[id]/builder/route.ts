@@ -2,7 +2,10 @@ import { z } from "zod";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
 import { getAdminDb } from "@/lib/firebase/admin";
 import {
+  getLatestGenerationJob,
   getOwnedProject,
+  getProjectRequirementsDoc,
+  listClarificationQuestions,
   nowIso,
   type FirestoreAgentTask,
   type FirestoreConversation,
@@ -52,9 +55,12 @@ export async function GET(
       convs = [activeConv, ...convs];
     }
 
-    const [msgSnap, tasksSnap] = await Promise.all([
+    const [msgSnap, tasksSnap, reqDoc, questionDocs, latestJob] = await Promise.all([
       db.collection("messages").where("conversation_id", "==", activeConv.id).get(),
       db.collection("agent_tasks").where("project_id", "==", id).get(),
+      getProjectRequirementsDoc(id, user.id),
+      listClarificationQuestions(id, user.id),
+      getLatestGenerationJob(id, user.id),
     ]);
 
     const messages = msgSnap.docs
@@ -68,11 +74,34 @@ export async function GET(
       .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))
       .slice(0, 25);
 
+    const questions = questionDocs.map((q) => ({
+      id: q.id.includes("__") ? q.id.split("__").slice(1).join("__") : q.id,
+      batchId: q.batch_id,
+      field: q.field,
+      title: q.title,
+      explanation: q.explanation,
+      inputType: q.input_type,
+      options: q.options ?? [],
+      recommendedValue: q.recommended_value,
+      required: q.required,
+      status: q.status,
+      answer: q.answer,
+      createdAt: q.created_at,
+    }));
+
     return jsonOk({
       conversations: convs,
       activeConversation: activeConv,
       messages,
       agentTasks,
+      architectState: reqDoc?.state ?? (project.file_count > 0 ? "PREVIEW_READY" : "DISCOVERY"),
+      completenessStatus:
+        reqDoc?.completeness_status ??
+        (project.file_count > 0 ? "Preview available" : "Needs clarification"),
+      requirements: reqDoc?.requirements ?? null,
+      plan: reqDoc?.plan ?? null,
+      questions,
+      latestJob,
     });
   } catch (err) {
     return handleApiError(err);

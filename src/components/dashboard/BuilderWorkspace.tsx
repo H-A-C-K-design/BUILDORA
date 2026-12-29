@@ -31,9 +31,21 @@ import {
   Library,
   Maximize2,
   Minimize2,
+  Blocks,
+  X,
 } from "lucide-react";
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 import { buildAutoFixUserPrompt } from "@/lib/ai/code-repair";
+import type {
+  ArchitectState,
+  CatalogAssetRef,
+  ClarificationQuestion,
+  CompletenessStatus,
+  ProjectSpecificationPlan,
+} from "@/lib/architect/types";
+import ClarificationQuestionCard from "@/components/dashboard/ClarificationQuestionCard";
+import ProjectPlanCard from "@/components/dashboard/ProjectPlanCard";
+import ChatComponentPicker from "@/components/dashboard/ChatComponentPicker";
 import {
   DEFAULT_IMAGE_PROMPT,
   extractImagesFromClipboard,
@@ -79,6 +91,12 @@ interface ChatMessage {
   content: string;
   model_used?: string | null;
   attachments?: Array<{ name: string; mimeType: string }>;
+  agent_steps?: {
+    messageType?: string;
+    questions?: ClarificationQuestion[];
+    plan?: ProjectSpecificationPlan;
+    importedComponents?: Array<{ name: string; path: string; kind: string }>;
+  } | null;
   created_at?: string;
 }
 
@@ -132,7 +150,16 @@ export default function BuilderWorkspace({
   });
 
   const [streaming, setStreaming] = useState(false);
+  const [architectBusy, setArchitectBusy] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [architectState, setArchitectState] = useState<ArchitectState>("DISCOVERY");
+  const [completenessStatus, setCompletenessStatus] =
+    useState<CompletenessStatus>("Needs clarification");
+  const [activeQuestions, setActiveQuestions] = useState<ClarificationQuestion[]>([]);
+  const [activePlan, setActivePlan] = useState<ProjectSpecificationPlan | null>(null);
+  const [selectedCatalog, setSelectedCatalog] = useState<CatalogAssetRef[]>([]);
+  const [showComponentPicker, setShowComponentPicker] = useState(false);
+  const [autoBuildMode, setAutoBuildMode] = useState(false);
 
   const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
   const [previewNonce, setPreviewNonce] = useState<number>(1);
@@ -245,6 +272,23 @@ export default function BuilderWorkspace({
         setConversationId(data.activeConversation.id);
       }
       setMessages(data.messages ?? []);
+      if (data.architectState) setArchitectState(data.architectState);
+      if (data.completenessStatus) setCompletenessStatus(data.completenessStatus);
+      const loadedQuestions = Array.isArray(data.questions)
+        ? (data.questions as ClarificationQuestion[])
+        : [];
+      setActiveQuestions(loadedQuestions.filter((q) => q.status === "pending"));
+      if (data.plan) {
+        setActivePlan(data.plan as ProjectSpecificationPlan);
+      }
+      const reqCatalog = [
+        ...((data.requirements?.selectedComponents as CatalogAssetRef[] | undefined) ?? []),
+        ...((data.requirements?.selectedMotionTemplates as CatalogAssetRef[] | undefined) ?? []),
+        ...((data.requirements?.selectedAnimations as CatalogAssetRef[] | undefined) ?? []),
+      ];
+      if (reqCatalog.length > 0) {
+        setSelectedCatalog(reqCatalog);
+      }
     },
     [projectId]
   );
@@ -509,7 +553,12 @@ export default function BuilderWorkspace({
         const eventName = eventMatch[1].trim();
         const payload = JSON.parse(dataMatch[1]) as Record<string, unknown>;
 
-        if (eventName === "agent.status" || eventName === "token" || eventName === "model.switched") {
+        if (eventName === "state.changed") {
+          if (payload.state) setArchitectState(String(payload.state) as ArchitectState);
+          if (payload.completenessStatus) {
+            setCompletenessStatus(String(payload.completenessStatus) as CompletenessStatus);
+          }
+        } else if (eventName === "agent.status" || eventName === "token" || eventName === "model.switched") {
           // Keep chat telemetry minimal — show only "thinking ..." while streaming.
         } else if (eventName === "file.updated") {
           const updatedPath = String(payload.path ?? "");
@@ -523,6 +572,13 @@ export default function BuilderWorkspace({
         } else if (eventName === "done") {
           receivedTerminalEvent = true;
           const text = String(payload.assistantText ?? "");
+          const importedList = Array.isArray(payload.importedComponents)
+            ? (payload.importedComponents as Array<{ name: string; path: string; kind: string }>)
+            : undefined;
+          if (payload.state) setArchitectState(String(payload.state) as ArchitectState);
+          setCompletenessStatus(
+            String(payload.state) === "FAILED" ? "Validation required" : "Preview available"
+          );
           setMessages((prev) => [
             ...prev,
             {
@@ -530,6 +586,9 @@ export default function BuilderWorkspace({
               role: "assistant",
               content: text,
               model_used: String(payload.modelUsed ?? GEMINI_DEFAULT_MODEL),
+              agent_steps: importedList?.length
+                ? { messageType: "completion_summary", importedComponents: importedList }
+                : undefined,
             },
           ]);
           await loadFiles();
@@ -550,6 +609,7 @@ export default function BuilderWorkspace({
             prompt: effectivePrompt,
             model: GEMINI_DEFAULT_MODEL,
             allowFailover: true,
+            selectedCatalogIds: selectedCatalog.map((c) => c.id),
             attachments: sentAttachments,
           }),
           signal: controller.signal,
@@ -612,7 +672,180 @@ export default function BuilderWorkspace({
       localhostState?.supported,
       runLocalhostAction,
       refreshImageQuota,
+      selectedCatalog,
     ]
+  );
+
+  const handleChatSubmit = useCallback(
+    async (rawPrompt: string) => {
+      const hasImages = attachments.some(isImageAttachment);
+      const effectivePrompt = rawPrompt.trim() || (hasImages ? DEFAULT_IMAGE_PROMPT : "");
+      if (!effectivePrompt || !conversationId || streaming || architectBusy) return;
+
+      // Screenshots, Auto-Fix, or explicit Auto-Build go straight to streaming generation.
+      if (
+        autoBuildMode ||
+        hasImages ||
+        /^Auto-fix the following error/i.test(effectivePrompt)
+      ) {
+        await sendPrompt(effectivePrompt);
+        return;
+      }
+
+      setStreamError(null);
+      setArchitectBusy(true);
+      setArchitectState("ANALYZING_PROMPT");
+      try {
+        const res = await fetch(`/api/projects/${projectId}/architect`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "analyze",
+            conversationId,
+            prompt: effectivePrompt,
+            selectedCatalogIds: selectedCatalog.map((c) => c.id),
+            autoMode: autoBuildMode,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `Architect request failed (${res.status})`);
+        }
+        setPromptInput("");
+        if (promptTextareaRef.current) {
+          promptTextareaRef.current.style.height = "";
+        }
+        if (data.state) setArchitectState(data.state);
+        if (data.completenessStatus) setCompletenessStatus(data.completenessStatus);
+        if (Array.isArray(data.questions)) setActiveQuestions(data.questions);
+        if (data.plan) setActivePlan(data.plan);
+
+        if (data.state === "GENERATING_FILES") {
+          await sendPrompt(effectivePrompt);
+        } else {
+          await loadConversation(conversationId);
+        }
+      } catch (err) {
+        setStreamError(err instanceof Error ? err.message : "Failed to analyze prompt.");
+      } finally {
+        setArchitectBusy(false);
+      }
+    },
+    [
+      attachments,
+      autoBuildMode,
+      conversationId,
+      streaming,
+      architectBusy,
+      projectId,
+      selectedCatalog,
+      sendPrompt,
+      loadConversation,
+    ]
+  );
+
+  const handleSubmitAnswers = useCallback(
+    async (
+      answers: Array<{
+        questionId: string;
+        skipped?: boolean;
+        value?: string | string[] | number | boolean | null;
+      }>
+    ) => {
+      if (!conversationId || architectBusy || streaming) return;
+      setStreamError(null);
+      setArchitectBusy(true);
+      setArchitectState("CREATING_PROJECT_PLAN");
+      try {
+        const res = await fetch(`/api/projects/${projectId}/architect`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "answer",
+            conversationId,
+            answers,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to save answers.");
+        }
+        setActiveQuestions([]);
+        if (data.state) setArchitectState(data.state);
+        if (data.completenessStatus) setCompletenessStatus(data.completenessStatus);
+        if (data.plan) setActivePlan(data.plan);
+        await loadConversation(conversationId);
+      } catch (err) {
+        setStreamError(err instanceof Error ? err.message : "Failed to process answers.");
+      } finally {
+        setArchitectBusy(false);
+      }
+    },
+    [conversationId, architectBusy, streaming, projectId, loadConversation]
+  );
+
+  const handlePlanAction = useCallback(
+    async (planAction: "approve" | "improve" | "modify") => {
+      if (!conversationId || architectBusy || streaming) return;
+      setStreamError(null);
+      setArchitectBusy(true);
+      try {
+        const res = await fetch(`/api/projects/${projectId}/architect`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "plan_action",
+            conversationId,
+            planAction,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to update project plan.");
+        }
+        if (data.state) setArchitectState(data.state);
+        if (data.completenessStatus) setCompletenessStatus(data.completenessStatus);
+        if (data.plan) setActivePlan(data.plan);
+        await loadConversation(conversationId);
+
+        if (planAction === "approve") {
+          const buildPrompt =
+            [...messages].reverse().find((m) => m.role === "user")?.content?.trim() ||
+            `Build the approved "${projectName}" application using the approved specification and imported Buildora components.`;
+          setArchitectBusy(false);
+          await sendPrompt(buildPrompt);
+          return;
+        }
+      } catch (err) {
+        setStreamError(err instanceof Error ? err.message : "Plan action failed.");
+      } finally {
+        setArchitectBusy(false);
+      }
+    },
+    [conversationId, architectBusy, streaming, projectId, loadConversation, messages, projectName, sendPrompt]
+  );
+
+  const toggleCatalogItem = useCallback(
+    (item: CatalogAssetRef) => {
+      setSelectedCatalog((prev) => {
+        const exists = prev.some((p) => p.id === item.id);
+        const next = exists ? prev.filter((p) => p.id !== item.id) : [...prev, item];
+        if (conversationId) {
+          void fetch(`/api/projects/${projectId}/architect`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "plan_action",
+              conversationId,
+              planAction: "attach_components",
+              selectedCatalogIds: next.map((x) => x.id),
+            }),
+          }).catch(() => {});
+        }
+        return next;
+      });
+    },
+    [conversationId, projectId]
   );
 
   // Safely consume one-time sessionStorage autostart set right before redirect from Create Project
@@ -777,9 +1010,16 @@ export default function BuilderWorkspace({
             } xl:col-span-3 rounded-3xl bg-white border border-[#E5E7EB] shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex-col ${panelHeightClass} overflow-hidden`}
           >
             <div className="px-4 py-3 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Bot className="w-4 h-4 text-[#111827]" />
-                <span className="text-xs font-semibold text-[#111827]">AI Architect</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <Bot className="w-4 h-4 text-[#111827] shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold text-[#111827] block truncate">
+                    AI Architect
+                  </span>
+                  <span className="text-[9px] font-medium text-[#0D343E] block truncate">
+                    {completenessStatus}
+                  </span>
+                </div>
               </div>
               <div className="flex items-center gap-1.5">
                 <select
@@ -838,35 +1078,77 @@ export default function BuilderWorkspace({
               )}
 
               {messages.map((m) => (
-                <div
-                  key={m.id}
-                  className={`p-3.5 rounded-2xl ${
-                    m.role === "user"
-                      ? "bg-[#111827] text-white ml-6"
-                      : "bg-[#F9FAFB] text-[#111827] border border-[#E5E7EB] mr-3"
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1 text-[10px] font-medium opacity-70">
-                    <span>{m.role === "user" ? "You" : "Buildora AI"}</span>
-                  </div>
-                  <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
-                  {Array.isArray(m.attachments) && m.attachments.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {m.attachments.map((att, idx) => (
-                        <span
-                          key={idx}
-                          className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/15"
-                        >
-                          {att.name}
-                        </span>
-                      ))}
+                <div key={m.id} className="space-y-2">
+                  <div
+                    className={`p-3.5 rounded-2xl ${
+                      m.role === "user"
+                        ? "bg-[#111827] text-white ml-6"
+                        : "bg-[#F9FAFB] text-[#111827] border border-[#E5E7EB] mr-3"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1 text-[10px] font-medium opacity-70">
+                      <span>{m.role === "user" ? "You" : "Buildora AI"}</span>
                     </div>
-                  )}
+                    <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
+                    {Array.isArray(m.attachments) && m.attachments.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {m.attachments.map((att, idx) => (
+                          <span
+                            key={idx}
+                            className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/15"
+                          >
+                            {att.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {Array.isArray(m.agent_steps?.importedComponents) &&
+                      m.agent_steps.importedComponents.length > 0 && (
+                        <div className="mt-2 pt-2 border-t border-[#E5E7EB] flex flex-wrap gap-1">
+                          {m.agent_steps.importedComponents.map((comp) => (
+                            <span
+                              key={comp.path}
+                              className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#0D343E]/10 text-[#0D343E]"
+                            >
+                              <Blocks className="w-2.5 h-2.5" />
+                              {comp.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                  </div>
                 </div>
               ))}
 
-              {/* Minimal thinking indicator while building */}
-              {streaming && (
+              {/* Active Interactive Clarification Questions */}
+              {activeQuestions.length > 0 && !streaming && (
+                <div className="mr-1">
+                  <ClarificationQuestionCard
+                    questions={activeQuestions}
+                    disabled={architectBusy || streaming}
+                    onSubmit={(answers) => void handleSubmitAnswers(answers)}
+                  />
+                </div>
+              )}
+
+              {/* Active Project Specification Plan */}
+              {activePlan &&
+                architectState === "AWAITING_APPROVAL" &&
+                activeQuestions.length === 0 &&
+                !streaming && (
+                  <div className="mr-1">
+                    <ProjectPlanCard
+                      plan={activePlan}
+                      disabled={architectBusy || streaming}
+                      onApproveAndGenerate={() => void handlePlanAction("approve")}
+                      onModify={() => void handlePlanAction("modify")}
+                      onImprove={() => void handlePlanAction("improve")}
+                    />
+                  </div>
+                )}
+
+              {/* Minimal thinking indicator while analyzing or streaming */}
+              {(streaming || architectBusy) && (
                 <div className="inline-flex items-center gap-2 rounded-2xl border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2.5 text-xs text-[#6B7280] mr-3">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4B5563] shrink-0" />
                   <span className="animate-pulse">thinking ...</span>
@@ -908,6 +1190,37 @@ export default function BuilderWorkspace({
 
             {/* Rounded Prompt Composer Bar */}
             <div className="p-3 border-t border-[#F3F4F6] bg-[#FAFAFB] space-y-2">
+              {showComponentPicker && (
+                <ChatComponentPicker
+                  projectId={projectId}
+                  selected={selectedCatalog}
+                  onToggle={toggleCatalogItem}
+                  onClose={() => setShowComponentPicker(false)}
+                />
+              )}
+
+              {selectedCatalog.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {selectedCatalog.map((item) => (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#0D343E]/10 text-[#0D343E] px-2 py-0.5 text-[10px] font-medium"
+                    >
+                      <Blocks className="w-2.5 h-2.5" />
+                      <span className="truncate max-w-[120px]">{item.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleCatalogItem(item)}
+                        aria-label={`Remove ${item.name}`}
+                        className="hover:text-rose-600 cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div
                 className="rounded-2xl bg-white border border-[#E5E7EB] p-3 shadow-2xs space-y-2.5"
                 onDragOver={(e) => {
@@ -942,7 +1255,7 @@ export default function BuilderWorkspace({
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      void sendPrompt(promptInput);
+                      void handleChatSubmit(promptInput);
                     }
                   }}
                   placeholder="Describe what to build or modify..."
@@ -994,6 +1307,31 @@ export default function BuilderWorkspace({
                         onChange={(e) => void handleAttachmentPick(e, "image")}
                       />
                     </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowComponentPicker((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-medium border transition-colors cursor-pointer ${
+                        showComponentPicker || selectedCatalog.length > 0
+                          ? "bg-[#0D343E] text-white border-[#0D343E]"
+                          : "bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#4B5563] border-transparent"
+                      }`}
+                      title="Import Buildora components, animations, or templates"
+                    >
+                      <Blocks className="w-3 h-3" />
+                      <span>Components{selectedCatalog.length > 0 ? ` (${selectedCatalog.length})` : ""}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAutoBuildMode((v) => !v)}
+                      className={`rounded-full px-2 py-1 text-[10px] font-medium border transition-colors cursor-pointer ${
+                        autoBuildMode
+                          ? "bg-[#111827] text-white border-[#111827]"
+                          : "bg-[#F3F4F6] text-[#4B5563] border-transparent hover:bg-[#E5E7EB]"
+                      }`}
+                      title="Toggle between Plan First (asks clarifying questions) and Auto-Build"
+                    >
+                      {autoBuildMode ? "Auto-Build" : "Plan First"}
+                    </button>
                   </div>
 
                   {streaming ? (
@@ -1008,8 +1346,8 @@ export default function BuilderWorkspace({
                   ) : (
                     <button
                       type="button"
-                      disabled={!promptInput.trim() && attachments.length === 0}
-                      onClick={() => void sendPrompt(promptInput)}
+                      disabled={architectBusy || (!promptInput.trim() && attachments.length === 0)}
+                      onClick={() => void handleChatSubmit(promptInput)}
                       className="w-8 h-8 rounded-full bg-[#111827] hover:bg-[#1F2937] disabled:opacity-35 text-white flex items-center justify-center cursor-pointer shrink-0"
                       title="Send prompt"
                     >
