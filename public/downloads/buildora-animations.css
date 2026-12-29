@@ -1,0 +1,691 @@
+/* Buildora 500 UI/UX Animation Library — Upgraded Full Keyframe Edition
+   Compatible with every bld-* class and helper in buildora-animations.js.
+   Tune with --bld-duration, --bld-delay, --bld-ease, --bld-distance.
+*/
+:root {
+  --bld-duration: 700ms;
+  --bld-delay: 0ms;
+  --bld-ease: cubic-bezier(.22, 1, .36, 1);
+  --bld-distance: 24px;
+}
+
+[class*="bld-"] {
+  animation-duration: var(--bld-duration);
+  animation-delay: var(--bld-delay);
+  animation-timing-function: var(--bld-ease);
+  animation-fill-mode: both;
+}
+
+/* Fade family */
+@keyframes bldFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes bldFadeOut { 0% { opacity: 1; } 85% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes bldFadeUp { from { opacity: 0; transform: translate3d(0, var(--bld-distance), 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes bldFadeDown { from { opacity: 0; transform: translate3d(0, calc(var(--bld-distance) * -1), 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes bldFadeLeft { from { opacity: 0; transform: translate3d(calc(var(--bld-distance) * -1), 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes bldFadeRight { from { opacity: 0; transform: translate3d(var(--bld-distance), 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes bldFadeOutUp { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(0, calc(var(--bld-distance) * -1), 0); } }
+@keyframes bldFadeOutDown { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(0, var(--bld-distance), 0); } }
+@keyframes bldFadeOutLeft { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(calc(var(--bld-distance) * -1), 0, 0); } }
+@keyframes bldFadeOutRight { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(var(--bld-distance), 0, 0); } }
+@keyframes bldFadeCenter { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+@keyframes bldFadeOutCenter { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.9); } }
+@keyframes bldFadeThrough { 0% { opacity: 1; transform: scale(1); } 45% { opacity: 0; transform: scale(.92); } 55% { opacity: 0; transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes bldCrossFade { 0% { opacity: .25; filter: saturate(.6); } 50% { opacity: 1; filter: saturate(1); } 100% { opacity: .25; filter: saturate(.6); } }
+@keyframes bldSoftFade { 0% { opacity: 0; transform: translateY(6px); filter: brightness(1.08); } 100% { opacity: 1; transform: translateY(0); filter: brightness(1); } }
+@keyframes bldBlurFade { from { opacity: 0; filter: blur(12px); transform: scale(.98); } to { opacity: 1; filter: blur(0); transform: scale(1); } }
+@keyframes bldOpacityReveal { from { opacity: .05; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+@keyframes bldStaggerFade { 0% { opacity: 0; transform: translateY(10px); } 60% { opacity: 1; transform: translateY(-2px); } 100% { opacity: 1; transform: translateY(0); } }
+
+/* Slide family */
+@keyframes bldSlideInLeft { from { opacity: .2; transform: translate3d(-44px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes bldSlideInRight { from { opacity: .2; transform: translate3d(44px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes bldSlideInUp { from { opacity: .2; transform: translate3d(0, 38px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes bldSlideInDown { from { opacity: .2; transform: translate3d(0, -38px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes bldSlideOutLeft { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(-46px, 0, 0); } }
+@keyframes bldSlideOutRight { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(46px, 0, 0); } }
+@keyframes bldSlideOutUp { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(0, -40px, 0); } }
+@keyframes bldSlideOutDown { from { opacity: 1; transform: translate3d(0, 0, 0); } to { opacity: 0; transform: translate3d(0, 40px, 0); } }
+@keyframes bldSlideDiagonal { from { opacity: 0; transform: translate3d(-32px, 28px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes bldSlideHoriz { 0%, 100% { transform: translateX(-16px); } 50% { transform: translateX(16px); } }
+@keyframes bldSlideVert { 0%, 100% { transform: translateY(-10px); } 50% { transform: translateY(10px); } }
+@keyframes bldSlideElastic { 0% { opacity: 0; transform: translateX(-42px) scaleX(1.12); } 65% { opacity: 1; transform: translateX(8px) scaleX(.95); } 82% { transform: translateX(-3px) scaleX(1.02); } 100% { transform: translateX(0) scaleX(1); } }
+@keyframes bldSlideOvershoot { 0% { opacity: 0; transform: translateX(-38px); } 70% { opacity: 1; transform: translateX(10px); } 100% { transform: translateX(0); } }
+@keyframes bldSplitSlide { 0% { clip-path: inset(0 50% 0 50%); transform: scale(.96); } 100% { clip-path: inset(0 0 0 0); transform: scale(1); } }
+
+/* Zoom family */
+@keyframes bldZoomIn { from { opacity: 0; transform: scale(.58); } to { opacity: 1; transform: scale(1); } }
+@keyframes bldZoomOut { from { opacity: 1; transform: scale(1.16); } to { opacity: .25; transform: scale(.74); } }
+@keyframes bldZoomInUp { from { opacity: 0; transform: translateY(26px) scale(.62); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes bldZoomInDown { from { opacity: 0; transform: translateY(-26px) scale(.62); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes bldZoomInLeft { from { opacity: 0; transform: translateX(-32px) scale(.62); } to { opacity: 1; transform: translateX(0) scale(1); } }
+@keyframes bldZoomInRight { from { opacity: 0; transform: translateX(32px) scale(.62); } to { opacity: 1; transform: translateX(0) scale(1); } }
+@keyframes bldZoomOutUp { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(-28px) scale(.62); } }
+@keyframes bldZoomOutDown { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(28px) scale(.62); } }
+@keyframes bldZoomOutLeft { from { opacity: 1; transform: translateX(0) scale(1); } to { opacity: 0; transform: translateX(-32px) scale(.62); } }
+@keyframes bldZoomOutRight { from { opacity: 1; transform: translateX(0) scale(1); } to { opacity: 0; transform: translateX(32px) scale(.62); } }
+@keyframes bldZoomBounce { 0% { opacity: 0; transform: scale(.4); } 55% { opacity: 1; transform: scale(1.14); } 78% { transform: scale(.94); } 100% { transform: scale(1); } }
+@keyframes bldZoomPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+@keyframes bldZoomRotate { from { opacity: 0; transform: scale(.45) rotate(-18deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes bldZoomBlur { from { opacity: 0; transform: scale(1.22); filter: blur(10px); } to { opacity: 1; transform: scale(1); filter: blur(0); } }
+@keyframes bldZoomStretch { 0% { transform: scale(.75, 1.25); opacity: 0; } 60% { transform: scale(1.08, .92); opacity: 1; } 100% { transform: scale(1, 1); } }
+@keyframes bldZoomPerspective { from { opacity: 0; transform: perspective(600px) translateZ(-180px) scale(.7); } to { opacity: 1; transform: perspective(600px) translateZ(0) scale(1); } }
+
+/* Bounce family */
+@keyframes bldBounce { 0%, 20%, 53%, 80%, 100% { transform: translateY(0); } 40%, 43% { transform: translateY(-20px); } 70% { transform: translateY(-10px); } 90% { transform: translateY(-4px); } }
+@keyframes bldBounceIn { 0% { opacity: 0; transform: scale(.35); } 50% { opacity: 1; transform: scale(1.12); } 70% { transform: scale(.92); } 100% { transform: scale(1); } }
+@keyframes bldBounceOut { 0% { opacity: 1; transform: scale(1); } 30% { transform: scale(1.1); } 100% { opacity: 0; transform: scale(.35); } }
+@keyframes bldBounceLeft { 0%, 100% { transform: translateX(0); } 35% { transform: translateX(-16px); } 65% { transform: translateX(6px); } 82% { transform: translateX(-3px); } }
+@keyframes bldBounceRight { 0%, 100% { transform: translateX(0); } 35% { transform: translateX(16px); } 65% { transform: translateX(-6px); } 82% { transform: translateX(3px); } }
+@keyframes bldBounceSoft { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes bldBounceDouble { 0%, 100% { transform: translateY(0); } 25%, 60% { transform: translateY(-16px); } 42%, 80% { transform: translateY(0); } }
+@keyframes bldBounceTriple { 0%, 100% { transform: translateY(0); } 16% { transform: translateY(-18px); } 32% { transform: translateY(0); } 48% { transform: translateY(-12px); } 64% { transform: translateY(0); } 80% { transform: translateY(-6px); } }
+@keyframes bldDrop { 0% { opacity: 0; transform: translateY(-38px); } 60% { opacity: 1; transform: translateY(8px); } 78% { transform: translateY(-5px); } 90% { transform: translateY(2px); } 100% { transform: translateY(0); } }
+@keyframes bldRubber { 0% { transform: scale3d(1,1,1); } 30% { transform: scale3d(1.22,.78,1); } 40% { transform: scale3d(.82,1.18,1); } 55% { transform: scale3d(1.12,.88,1); } 70% { transform: scale3d(.96,1.04,1); } 100% { transform: scale3d(1,1,1); } }
+@keyframes bldSpring { 0% { transform: scale(.78) translateY(16px); opacity: 0; } 50% { transform: scale(1.06) translateY(-6px); opacity: 1; } 75% { transform: scale(.97) translateY(2px); } 100% { transform: scale(1) translateY(0); } }
+
+/* Rotation family */
+@keyframes bldRotateIn { from { opacity: 0; transform: rotate(-160deg) scale(.6); } to { opacity: 1; transform: rotate(0) scale(1); } }
+@keyframes bldRotateOut { from { opacity: 1; transform: rotate(0) scale(1); } to { opacity: 0; transform: rotate(160deg) scale(.6); } }
+@keyframes bldRot90 { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(90deg); } }
+@keyframes bldRot180 { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(180deg); } }
+@keyframes bldRot270 { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(270deg); } }
+@keyframes bldSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes bldSpinCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+@keyframes bldRotateX { from { transform: perspective(600px) rotateX(0deg); } to { transform: perspective(600px) rotateX(360deg); } }
+@keyframes bldRotateY { from { transform: perspective(600px) rotateY(0deg); } to { transform: perspective(600px) rotateY(360deg); } }
+@keyframes bldSwing { 0%, 100% { transform: rotate(0deg); } 20% { transform: rotate(14deg); } 45% { transform: rotate(-10deg); } 70% { transform: rotate(6deg); } 88% { transform: rotate(-3deg); } }
+@keyframes bldRotatePulse { 0%, 100% { transform: rotate(-8deg) scale(1); } 50% { transform: rotate(8deg) scale(1.08); } }
+@keyframes bldRotateBlur { from { opacity: 0; transform: rotate(-90deg) scale(.8); filter: blur(8px); } to { opacity: 1; transform: rotate(0) scale(1); filter: blur(0); } }
+@keyframes bldRotate3D { 0% { transform: perspective(700px) rotateX(0) rotateY(0); } 50% { transform: perspective(700px) rotateX(18deg) rotateY(22deg); } 100% { transform: perspective(700px) rotateX(0) rotateY(360deg); } }
+
+/* Flip family */
+@keyframes bldFlipX { from { opacity: 0; transform: perspective(700px) rotateX(-88deg); } to { opacity: 1; transform: perspective(700px) rotateX(0); } }
+@keyframes bldFlipY { from { opacity: 0; transform: perspective(700px) rotateY(-88deg); } to { opacity: 1; transform: perspective(700px) rotateY(0); } }
+@keyframes bldFlipOutX { from { opacity: 1; transform: perspective(700px) rotateX(0); } to { opacity: 0; transform: perspective(700px) rotateX(88deg); } }
+@keyframes bldFlipOutY { from { opacity: 1; transform: perspective(700px) rotateY(0); } to { opacity: 0; transform: perspective(700px) rotateY(88deg); } }
+@keyframes bldDoubleFlip { 0% { transform: perspective(700px) rotateY(0); } 100% { transform: perspective(700px) rotateY(360deg); } }
+@keyframes bldBookFlip { 0% { transform-origin: left center; transform: perspective(800px) rotateY(-58deg); opacity: .25; } 100% { transform-origin: left center; transform: perspective(800px) rotateY(0); opacity: 1; } }
+@keyframes bldReverseFlip { from { opacity: 0; transform: perspective(700px) rotateY(88deg); } to { opacity: 1; transform: perspective(700px) rotateY(0); } }
+@keyframes bldSoftFlip { from { opacity: .2; transform: perspective(700px) rotateX(-24deg) translateY(8px); } to { opacity: 1; transform: perspective(700px) rotateX(0) translateY(0); } }
+
+/* Motion, physics, creative & UI micro-interactions */
+@keyframes bldFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@keyframes bldPulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.08); opacity: .82; } }
+@keyframes bldHeartBeat { 0%, 100% { transform: scale(1); } 14% { transform: scale(1.24); } 28% { transform: scale(1); } 42% { transform: scale(1.18); } 70% { transform: scale(1); } }
+@keyframes bldShake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+@keyframes bldWave { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+@keyframes bldPress { 0%, 100% { transform: scale(1); } 45% { transform: scale(.9); box-shadow: inset 0 2px 6px rgba(0,0,0,.25); } }
+@keyframes bldStretch { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(1.14) scaleY(.94); } }
+@keyframes bldRipple { 0% { box-shadow: 0 0 0 0 rgba(15, 23, 42, .38); } 100% { box-shadow: 0 0 0 18px rgba(15, 23, 42, 0); } }
+@keyframes bldShimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+@keyframes bldGlow { 0%, 100% { box-shadow: 0 0 0 rgba(14, 165, 233, 0); filter: drop-shadow(0 0 0 transparent); } 50% { box-shadow: 0 0 20px rgba(14, 165, 233, .65); filter: drop-shadow(0 0 8px rgba(14, 165, 233, .6)); } }
+@keyframes bldNeon { 0%, 100% { text-shadow: 0 0 6px #38bdf8, 0 0 14px #0ea5e9; } 50% { text-shadow: 0 0 12px #7dd3fc, 0 0 28px #2563eb; } }
+@keyframes bldGradient { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+@keyframes bldColorCycle { 0% { filter: hue-rotate(0deg); } 100% { filter: hue-rotate(360deg); } }
+@keyframes bldReveal { from { clip-path: inset(0 100% 0 0); opacity: .35; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
+@keyframes bldRevealCircle { from { clip-path: circle(8% at 50% 50%); } to { clip-path: circle(85% at 50% 50%); } }
+@keyframes bldRevealDiag { from { clip-path: polygon(0 0, 0 0, 0 0); } to { clip-path: polygon(0 0, 200% 0, 0 200%); } }
+@keyframes bldRevealDoor { 0% { clip-path: inset(0 50% 0 50%); } 100% { clip-path: inset(0 0 0 0); } }
+@keyframes bldRevealVert { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes bldProgress { from { transform: scaleX(0); transform-origin: left; } to { transform: scaleX(1); transform-origin: left; } }
+@keyframes bldBarGrow { from { transform: scaleY(.12); transform-origin: bottom; } to { transform: scaleY(1); transform-origin: bottom; } }
+@keyframes bldBlob { 0%, 100% { border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%; } 50% { border-radius: 30% 60% 70% 40% / 50% 60% 30% 60%; } }
+@keyframes bldGlitch { 0%, 100% { transform: translate(0); text-shadow: none; } 20% { transform: translate(-2px, 1px); text-shadow: 2px 0 #06b6d4, -2px 0 #e11d48; } 40% { transform: translate(2px, -1px); } 60% { transform: translate(-1px, -1px); text-shadow: -2px 0 #06b6d4, 2px 0 #e11d48; } 80% { transform: translate(1px, 1px); } }
+@keyframes bldRgb { 0%, 100% { text-shadow: 2px 0 rgba(239,68,68,.75), -2px 0 rgba(6,182,212,.75); } 50% { text-shadow: -3px 1px rgba(239,68,68,.85), 3px -1px rgba(6,182,212,.85); } }
+@keyframes bldScanline { 0% { background-position: 0 0; } 100% { background-position: 0 24px; } }
+@keyframes bldOrbit { from { transform: rotate(0deg) translateX(16px) rotate(0deg); } to { transform: rotate(360deg) translateX(16px) rotate(-360deg); } }
+@keyframes bldSpiral { 0% { transform: rotate(0deg) translateX(22px) scale(.55); opacity: .35; } 100% { transform: rotate(720deg) translateX(0) scale(1); opacity: 1; } }
+@keyframes bldTilt3d { 0%, 100% { transform: perspective(600px) rotateX(0) rotateY(0); } 33% { transform: perspective(600px) rotateX(9deg) rotateY(-11deg); } 66% { transform: perspective(600px) rotateX(-7deg) rotateY(10deg); } }
+@keyframes bldTypewriter { from { width: 0; } to { width: 100%; } }
+@keyframes bldTypewriterRev { from { width: 100%; } to { width: 0; } }
+@keyframes bldKenBurns { 0% { transform: scale(1) translate(0, 0); } 50% { transform: scale(1.16) translate(-3%, -2%); } 100% { transform: scale(1) translate(0, 0); } }
+@keyframes bldPan { 0%, 100% { transform: scale(1.15) translateX(-4%); } 50% { transform: scale(1.15) translateX(4%); } }
+@keyframes bldGrayColor { 0% { filter: grayscale(1) contrast(.95); } 100% { filter: grayscale(0) contrast(1.05); } }
+@keyframes bldMarquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes bldBorderDraw { 0% { outline: 2px solid transparent; outline-offset: 6px; } 100% { outline: 2px solid #0d343e; outline-offset: 0; } }
+@keyframes bldElectric { 0%, 100% { box-shadow: 0 0 0 2px #0ea5e9, 0 0 12px rgba(14,165,233,.4); } 50% { box-shadow: 0 0 0 2px #e11d48, 0 0 18px rgba(225,29,72,.55); } }
+@keyframes bldNavShrink { 0%, 100% { padding-block: 10px; } 50% { padding-block: 4px; box-shadow: 0 8px 18px rgba(15,23,42,.1); } }
+@keyframes bldNavExpand { 0%, 100% { padding-inline: 12px; } 50% { padding-inline: 28px; } }
+@keyframes bldParallax { 0%, 100% { transform: translateY(8px) scale(1.03); } 50% { transform: translateY(-8px) scale(1.03); } }
+@keyframes bldPendulum { 0%, 100% { transform-origin: top center; transform: rotate(-18deg); } 50% { transform-origin: top center; transform: rotate(18deg); } }
+@keyframes bldInertia { 0% { transform: translateX(-28px); } 68% { transform: translateX(6px); } 85% { transform: translateX(-2px); } 100% { transform: translateX(0); } }
+@keyframes bldCollision { 0%, 100% { transform: translateX(-14px); } 48% { transform: translateX(0) scaleX(.85); } 60% { transform: translateX(10px) scaleX(1.06); } }
+@keyframes bldPath { 0% { transform: translate(-18px, 8px); } 33% { transform: translate(0, -10px); } 66% { transform: translate(18px, 8px); } 100% { transform: translate(-18px, 8px); } }
+@keyframes bldTunnel { 0% { transform: perspective(500px) translateZ(-120px) scale(.6); opacity: .2; } 70% { opacity: 1; } 100% { transform: perspective(500px) translateZ(40px) scale(1.1); opacity: .85; } }
+@keyframes bldPixel { 0% { filter: blur(6px) contrast(1.4); transform: scale(1.05); opacity: .4; } 100% { filter: blur(0) contrast(1); transform: scale(1); opacity: 1; } }
+@keyframes bldSpotlight { 0%, 100% { background-position: 15% 50%; } 50% { background-position: 85% 50%; } }
+@keyframes bldGridMove { from { background-position: 0 0; } to { background-position: 28px 28px; } }
+@keyframes bldCheckDraw { from { stroke-dashoffset: 32; } to { stroke-dashoffset: 0; } }
+@keyframes bldLineDraw { from { stroke-dashoffset: 180; } to { stroke-dashoffset: 0; } }
+@keyframes bldCaretBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes bldCardStack { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-6px) rotate(-2deg); } }
+@keyframes bldCardShuffle { 0%, 100% { transform: translateX(0) rotate(0); } 35% { transform: translateX(18px) rotate(6deg); } 70% { transform: translateX(-14px) rotate(-4deg); } }
+@keyframes bldShadowShift { 0%, 100% { box-shadow: -6px 6px 0 rgba(15,23,42,.18); } 50% { box-shadow: 6px 10px 18px rgba(15,23,42,.26); } }
+@keyframes bldMagnetic { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(5px, -3px); } 50% { transform: translate(-4px, 3px); } 75% { transform: translate(3px, 2px); } }
+@keyframes bldMorphShape { 0%, 100% { border-radius: 14px; transform: scale(1); } 50% { border-radius: 999px; transform: scale(1.06); } }
+@keyframes bldPanelExpand { from { max-height: 24px; opacity: .5; transform: scaleY(.85); } to { max-height: 160px; opacity: 1; transform: scaleY(1); } }
+@keyframes bldPanelCollapse { from { transform: scaleY(1); opacity: 1; } to { transform: scaleY(.72); opacity: .55; } }
+@keyframes bldScrollSnap { 0% { transform: translateY(20px); opacity: .4; } 70% { transform: translateY(-3px); opacity: 1; } 100% { transform: translateY(0); } }
+@keyframes bldStrokeWidth { 0%, 100% { border-color: #cbd5e1; } 50% { border-color: #0d343e; } }
+
+.bld-fade-in { animation-name: bldFadeIn; }
+.bld-fade-out { animation-name: bldFadeOut; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-fade-in-up { animation-name: bldFadeUp; }
+.bld-fade-in-down { animation-name: bldFadeDown; }
+.bld-fade-in-left { animation-name: bldFadeLeft; }
+.bld-fade-in-right { animation-name: bldFadeRight; }
+.bld-fade-out-up { animation-name: bldFadeOutUp; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-fade-out-down { animation-name: bldFadeOutDown; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-fade-out-left { animation-name: bldFadeOutLeft; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-fade-out-right { animation-name: bldFadeOutRight; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-fade-in-top { animation-name: bldFadeDown; }
+.bld-fade-in-bottom { animation-name: bldFadeUp; }
+.bld-fade-in-center { animation-name: bldFadeCenter; }
+.bld-fade-out-center { animation-name: bldFadeOutCenter; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-fade-through { animation-name: bldFadeThrough; }
+.bld-cross-fade { animation-name: bldCrossFade; animation-duration: 1800ms; animation-iteration-count: infinite; }
+.bld-soft-fade { animation-name: bldSoftFade; animation-duration: 1100ms; }
+.bld-blur-fade { animation-name: bldBlurFade; }
+.bld-opacity-reveal { animation-name: bldOpacityReveal; }
+.bld-staggered-fade { animation-name: bldStaggerFade; }
+.bld-slide-in-left { animation-name: bldSlideInLeft; animation-duration: 700ms; }
+.bld-slide-in-right { animation-name: bldSlideInRight; animation-duration: 700ms; }
+.bld-slide-in-up { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-slide-in-down { animation-name: bldSlideInDown; animation-duration: 700ms; }
+.bld-slide-out-left { animation-name: bldSlideOutLeft; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-slide-out-right { animation-name: bldSlideOutRight; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-slide-out-up { animation-name: bldSlideOutUp; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-slide-out-down { animation-name: bldSlideOutDown; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-slide-from-top { animation-name: bldSlideInDown; animation-duration: 700ms; }
+.bld-slide-from-bottom { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-slide-from-center { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-slide-to-center { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-diagonal-slide { animation-name: bldSlideDiagonal; animation-duration: 750ms; }
+.bld-horizontal-slide { animation-name: bldSlideHoriz; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-vertical-slide { animation-name: bldSlideVert; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-split-slide { animation-name: bldRevealDoor; animation-duration: 900ms; }
+.bld-elastic-slide { animation-name: bldRubber; animation-duration: 950ms; }
+.bld-smooth-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-staggered-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-overshoot-slide { animation-name: bldSlideOvershoot; animation-duration: 800ms; }
+.bld-zoom-in { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-zoom-out { animation-name: bldZoomOut; animation-duration: 950ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-zoom-in-up { animation-name: bldZoomInUp; animation-duration: 700ms; }
+.bld-zoom-in-down { animation-name: bldZoomInDown; animation-duration: 700ms; }
+.bld-zoom-in-left { animation-name: bldZoomInLeft; animation-duration: 700ms; }
+.bld-zoom-in-right { animation-name: bldZoomInRight; animation-duration: 700ms; }
+.bld-zoom-out-up { animation-name: bldZoomOutUp; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-zoom-out-down { animation-name: bldZoomOutDown; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-zoom-out-left { animation-name: bldZoomOutLeft; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-zoom-out-right { animation-name: bldZoomOutRight; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-zoom-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-zoom-pulse { animation-name: bldZoomPulse; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-zoom-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-zoom-fade { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-zoom-reveal { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-zoom-blur { animation-name: bldZoomBlur; animation-duration: 800ms; }
+.bld-zoom-pop { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-zoom-stretch { animation-name: bldStretch; animation-duration: 900ms; animation-iteration-count: infinite; }
+.bld-zoom-focus { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-zoom-perspective { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-bounce-in { animation-name: bldBounceIn; animation-duration: 800ms; }
+.bld-bounce-out { animation-name: bldBounceOut; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-bounce-up { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-bounce-down { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-bounce-left { animation-name: bldBounceLeft; animation-duration: 900ms; animation-iteration-count: infinite; }
+.bld-bounce-right { animation-name: bldBounceRight; animation-duration: 900ms; animation-iteration-count: infinite; }
+.bld-soft-bounce { animation-name: bldBounceSoft; animation-duration: 900ms; animation-iteration-count: infinite; }
+.bld-elastic-bounce { animation-name: bldRubber; animation-duration: 950ms; }
+.bld-double-bounce { animation-name: bldBounceDouble; animation-duration: 1000ms; animation-iteration-count: infinite; }
+.bld-triple-bounce { animation-name: bldBounceTriple; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-mini-bounce { animation-name: bldBounceSoft; animation-duration: 900ms; animation-iteration-count: infinite; }
+.bld-button-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-icon-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-card-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-spring-bounce { animation-name: bldSpring; animation-duration: 850ms; }
+.bld-scroll-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-drop-bounce { animation-name: bldDrop; animation-duration: 900ms; }
+.bld-overshoot-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-rubber-bounce { animation-name: bldRubber; animation-duration: 950ms; }
+.bld-rotate-in { animation-name: bldRotateIn; animation-duration: 800ms; }
+.bld-rotate-out { animation-name: bldRotateOut; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-rotate-90 { animation-name: bldRot90; animation-duration: 1100ms; animation-iteration-count: infinite; }
+.bld-rotate-180 { animation-name: bldRot180; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-rotate-270 { animation-name: bldRot270; animation-duration: 1400ms; animation-iteration-count: infinite; }
+.bld-rotate-360 { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-rotate-clockwise { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-rotate-counterclockwise { animation-name: bldSpinCCW; animation-duration: 1800ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-rotate-x { animation-name: bldRotateX; animation-duration: 2000ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-rotate-y { animation-name: bldRotateY; animation-duration: 2000ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-rotate-z { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-rotate-flip { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-rotate-swing { animation-name: bldSwing; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-rotate-pulse { animation-name: bldRotatePulse; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-rotate-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-rotate-scale { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-rotate-reveal { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-rotate-blur { animation-name: bldRotateBlur; animation-duration: 850ms; }
+.bld-rotate-3d { animation-name: bldRotate3D; animation-duration: 3200ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-continuous-rotation { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-flip-in-x { animation-name: bldFlipX; animation-duration: 850ms; }
+.bld-flip-in-y { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-flip-out-x { animation-name: bldFlipOutX; animation-duration: 950ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-flip-out-y { animation-name: bldFlipOutY; animation-duration: 950ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-flip-horizontal { animation-name: bldFlipX; animation-duration: 850ms; }
+.bld-flip-vertical { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-card-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-3d-card-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-double-flip { animation-name: bldDoubleFlip; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-page-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-book-flip { animation-name: bldBookFlip; animation-duration: 950ms; }
+.bld-cube-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-panel-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-image-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-text-flip { animation-name: bldFlipX; animation-duration: 850ms; }
+.bld-menu-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-reverse-flip { animation-name: bldReverseFlip; animation-duration: 850ms; }
+.bld-soft-flip { animation-name: bldSoftFlip; animation-duration: 900ms; }
+.bld-perspective-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-magnetic-flip { animation-name: bldMagnetic; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-typewriter { animation-name: bldTypewriter; animation-duration: 2200ms; animation-timing-function: steps(18, end); }
+.bld-reverse-typewriter { animation-name: bldTypewriterRev; animation-duration: 2200ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-text-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-text-mask-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-letter-fade { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-word-fade { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-letter-stagger { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-word-stagger { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-character-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-text-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-text-wave { animation-name: bldWave; animation-duration: 1100ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-text-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-text-blur-reveal { animation-name: bldBlurFade; animation-duration: 850ms; }
+.bld-text-split-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-text-scramble { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-glitch-text { animation-name: bldGlitch; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-gradient-text-flow { animation-name: bldGradient; animation-duration: 3800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-neon-text-glow { animation-name: bldNeon; animation-duration: 1500ms; animation-iteration-count: infinite; }
+.bld-text-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-text-shimmer { animation-name: bldShimmer; animation-duration: 1900ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-button-hover-lift { animation-name: bldFloat; animation-duration: 2200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-button-press { animation-name: bldPress; animation-duration: 900ms; animation-iteration-count: infinite; }
+.bld-button-ripple { animation-name: bldRipple; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-button-pulse { animation-name: bldPulse; animation-duration: 1300ms; animation-iteration-count: infinite; }
+.bld-button-glow { animation-name: bldGlow; animation-duration: 1500ms; animation-iteration-count: infinite; }
+.bld-button-shine { animation-name: bldShimmer; animation-duration: 1900ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-button-magnetic { animation-name: bldMagnetic; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-button-stretch { animation-name: bldStretch; animation-duration: 900ms; animation-iteration-count: infinite; }
+.bld-button-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-button-shake { animation-name: bldShake; animation-duration: 650ms; animation-iteration-count: infinite; }
+.bld-button-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-button-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-button-fill-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-button-border-draw { animation-name: bldBorderDraw; animation-duration: 850ms; }
+.bld-button-gradient-flow { animation-name: bldGradient; animation-duration: 3800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-button-liquid-fill { animation-name: bldProgress; animation-duration: 1400ms; }
+.bld-button-icon-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-button-arrow-move { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-button-shadow-shift { animation-name: bldShadowShift; animation-duration: 1400ms; animation-iteration-count: infinite; }
+.bld-button-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-navbar-slide-down { animation-name: bldSlideInDown; animation-duration: 700ms; }
+.bld-navbar-fade-in { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-navbar-shrink { animation-name: bldNavShrink; animation-duration: 1800ms; animation-iteration-count: infinite; }
+.bld-navbar-expand { animation-name: bldNavExpand; animation-duration: 1800ms; animation-iteration-count: infinite; }
+.bld-navbar-blur { animation-name: bldBlurFade; animation-duration: 850ms; }
+.bld-navbar-background-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-sidebar-slide-in { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-sidebar-slide-out { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-sidebar-expand { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-sidebar-collapse { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-hamburger-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-hamburger-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-menu-stagger-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-dropdown-expand { animation-name: bldPanelExpand; animation-duration: 850ms; }
+.bld-dropdown-fade { animation-name: bldDrop; animation-duration: 900ms; }
+.bld-mega-menu-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-active-tab-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-navigation-underline { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-floating-dock { animation-name: bldFloat; animation-duration: 2200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-magnetic-navigation { animation-name: bldMagnetic; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-page-fade { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-page-slide-left { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-page-slide-right { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-page-slide-up { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-page-slide-down { animation-name: bldSlideInDown; animation-duration: 700ms; }
+.bld-page-zoom { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-page-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-page-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-page-blur { animation-name: bldBlurFade; animation-duration: 850ms; }
+.bld-page-wipe { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-page-curtain { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-page-circle-reveal { animation-name: bldRevealCircle; animation-duration: 1000ms; }
+.bld-page-split { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-page-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-page-crossfade { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-page-liquid-transition { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-page-glitch { animation-name: bldGlitch; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-page-pixel-reveal { animation-name: bldPixel; animation-duration: 950ms; }
+.bld-page-diagonal-reveal { animation-name: bldRevealDiag; animation-duration: 950ms; }
+.bld-page-perspective { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-card-hover-lift { animation-name: bldFloat; animation-duration: 2200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-card-hover-tilt { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-card-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-card-zoom { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-card-fade { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-card-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-card-glow { animation-name: bldGlow; animation-duration: 1500ms; animation-iteration-count: infinite; }
+.bld-card-shadow-morph { animation-name: bldShadowShift; animation-duration: 1400ms; animation-iteration-count: infinite; }
+.bld-card-border-glow { animation-name: bldGlow; animation-duration: 1500ms; animation-iteration-count: infinite; }
+.bld-card-3d-tilt { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-card-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-card-expand { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-card-collapse { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-card-stack { animation-name: bldCardStack; animation-duration: 1800ms; animation-iteration-count: infinite; }
+.bld-card-shuffle { animation-name: bldCardShuffle; animation-duration: 1800ms; animation-iteration-count: infinite; }
+.bld-card-swipe { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-card-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-card-floating { animation-name: bldFloat; animation-duration: 2200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-card-parallax { animation-name: bldParallax; animation-duration: 2800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-card-magnetic { animation-name: bldMagnetic; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-circular-loader { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-linear-loader { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-spinner-loader { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-dots-loader { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-three-dot-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-pulse-loader { animation-name: bldPulse; animation-duration: 1300ms; animation-iteration-count: infinite; }
+.bld-skeleton-loading { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-shimmer-loading { animation-name: bldShimmer; animation-duration: 1900ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-wave-loader { animation-name: bldWave; animation-duration: 1100ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-ring-loader { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-dual-ring-loader { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-infinity-loader { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-orbit-loader { animation-name: bldOrbit; animation-duration: 2400ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-square-loader { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-cube-loader { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-dna-loader { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-progress-ring { animation-name: bldProgress; animation-duration: 1400ms; }
+.bld-gradient-loader { animation-name: bldGradient; animation-duration: 3800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-glitch-loader { animation-name: bldGlitch; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-terminal-loader { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-gradient-background-flow { animation-name: bldGradient; animation-duration: 3800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-animated-mesh-gradient { animation-name: bldGradient; animation-duration: 3800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-aurora-background { animation-name: bldGradient; animation-duration: 3800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-moving-grid { animation-name: bldGridMove; animation-duration: 2400ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-particle-background { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-floating-particles { animation-name: bldFloat; animation-duration: 2200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-starfield-animation { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-noise-animation { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-wave-background { animation-name: bldWave; animation-duration: 1100ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-liquid-background { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-blob-morph { animation-name: bldBlob; animation-duration: 3000ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-animated-glow { animation-name: bldGlow; animation-duration: 1500ms; animation-iteration-count: infinite; }
+.bld-moving-spotlight { animation-name: bldSpotlight; animation-duration: 2800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-background-parallax { animation-name: bldParallax; animation-duration: 2800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-radial-gradient-pulse { animation-name: bldGradient; animation-duration: 3800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-color-cycling { animation-name: bldColorCycle; animation-duration: 3200ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-geometric-pattern-motion { animation-name: bldGridMove; animation-duration: 2400ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-matrix-rain { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-holographic-background { animation-name: bldShimmer; animation-duration: 1900ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-plasma-background { animation-name: bldGradient; animation-duration: 3800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-cube-rotation { animation-name: bldRotate3D; animation-duration: 3200ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-3d-sphere-rotation { animation-name: bldRotate3D; animation-duration: 3200ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-3d-card-tilt { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-3d-floating-object { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-object-reveal { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-text-extrusion { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-parallax { animation-name: bldParallax; animation-duration: 2800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-perspective-zoom { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-carousel { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-orbit { animation-name: bldOrbit; animation-duration: 2400ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-3d-layer-separation { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-morphing { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-camera-pan { animation-name: bldPan; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-camera-zoom { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-camera-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-3d-particle-explosion { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-wave { animation-name: bldWave; animation-duration: 1100ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-3d-tunnel { animation-name: bldTunnel; animation-duration: 1800ms; animation-iteration-count: infinite; }
+.bld-3d-hologram { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-hover-scale { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-hover-lift { animation-name: bldFloat; animation-duration: 2200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-hover-tilt { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-hover-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-hover-glow { animation-name: bldGlow; animation-duration: 1500ms; animation-iteration-count: infinite; }
+.bld-hover-blur { animation-name: bldBlurFade; animation-duration: 850ms; }
+.bld-hover-shadow { animation-name: bldShadowShift; animation-duration: 1400ms; animation-iteration-count: infinite; }
+.bld-hover-border-draw { animation-name: bldBorderDraw; animation-duration: 850ms; }
+.bld-hover-underline { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-hover-color-shift { animation-name: bldColorCycle; animation-duration: 3200ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-hover-gradient { animation-name: bldGradient; animation-duration: 3800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-hover-image-zoom { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-hover-image-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-hover-text-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-hover-icon-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-hover-icon-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-hover-perspective { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-hover-magnetic { animation-name: bldMagnetic; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-hover-distortion { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-hover-ripple { animation-name: bldRipple; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-scroll-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-scroll-fade { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-scroll-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-scroll-zoom { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-scroll-parallax { animation-name: bldParallax; animation-duration: 2800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-scroll-pin { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-scroll-horizontal { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-scroll-vertical { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-scroll-progress { animation-name: bldProgress; animation-duration: 1400ms; }
+.bld-scroll-timeline { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-scroll-text-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-scroll-image-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-scroll-mask-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-scroll-stagger { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-scroll-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-scroll-scale { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-scroll-blur { animation-name: bldBlurFade; animation-duration: 850ms; }
+.bld-scroll-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-scroll-snap { animation-name: bldScrollSnap; animation-duration: 800ms; }
+.bld-scroll-section-transition { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-image-zoom-in { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-image-zoom-out { animation-name: bldZoomOut; animation-duration: 950ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-image-pan { animation-name: bldPan; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-image-slide-reveal { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-image-mask-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-image-clip-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-image-blur-reveal { animation-name: bldBlurFade; animation-duration: 850ms; }
+.bld-image-fade { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-image-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-image-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-image-parallax { animation-name: bldParallax; animation-duration: 2800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-image-distortion { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-image-liquid-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-image-pixelate { animation-name: bldPixel; animation-duration: 950ms; }
+.bld-image-grayscale-to-color { animation-name: bldGrayColor; animation-duration: 1200ms; }
+.bld-image-color-shift { animation-name: bldColorCycle; animation-duration: 3200ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-image-ken-burns { animation-name: bldKenBurns; animation-duration: 4200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-image-split-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-image-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-image-crossfade { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-icon-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-icon-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-icon-shake { animation-name: bldShake; animation-duration: 650ms; animation-iteration-count: infinite; }
+.bld-icon-pulse { animation-name: bldPulse; animation-duration: 1300ms; animation-iteration-count: infinite; }
+.bld-icon-spin { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-icon-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-icon-draw { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-icon-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-icon-glow { animation-name: bldGlow; animation-duration: 1500ms; animation-iteration-count: infinite; }
+.bld-icon-scale { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-icon-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-icon-wave { animation-name: bldWave; animation-duration: 1100ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-icon-swing { animation-name: bldSwing; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-icon-pop { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-icon-hover-tilt { animation-name: bldTilt3d; animation-duration: 2400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-icon-color-change { animation-name: bldColorCycle; animation-duration: 3200ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-icon-ripple { animation-name: bldRipple; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-icon-path-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-icon-floating { animation-name: bldFloat; animation-duration: 2200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-icon-elastic { animation-name: bldRubber; animation-duration: 950ms; }
+.bld-input-focus-glow { animation-name: bldGlow; animation-duration: 1500ms; animation-iteration-count: infinite; }
+.bld-input-border-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-input-label-float { animation-name: bldFloat; animation-duration: 2200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-input-expand { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-input-shake { animation-name: bldShake; animation-duration: 650ms; animation-iteration-count: infinite; }
+.bld-input-success-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-input-error-pulse { animation-name: bldShake; animation-duration: 650ms; animation-iteration-count: infinite; }
+.bld-form-slide-in { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-form-fade-in { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-form-step-transition { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-checkbox-check { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-radio-selection { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-toggle-switch { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-switch-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-dropdown-expand-form { animation-name: bldPanelExpand; animation-duration: 850ms; }
+.bld-validation-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-progress-stepper { animation-name: bldProgress; animation-duration: 1400ms; }
+.bld-password-strength-meter { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-form-field-stagger { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-submit-success-animation { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-modal-fade-in { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-modal-zoom-in { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-modal-slide-up { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-modal-slide-down { animation-name: bldSlideInDown; animation-duration: 700ms; }
+.bld-modal-flip { animation-name: bldFlipY; animation-duration: 850ms; }
+.bld-modal-blur { animation-name: bldBlurFade; animation-duration: 850ms; }
+.bld-modal-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-modal-scale { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-modal-rotate { animation-name: bldSpin; animation-duration: 1500ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-modal-expand { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-popup-fade { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-popup-zoom { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-popup-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-popup-elastic { animation-name: bldRubber; animation-duration: 950ms; }
+.bld-drawer-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-drawer-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-tooltip-fade { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-tooltip-scale { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-toast-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-notification-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-liquid-morph { animation-name: bldBlob; animation-duration: 3000ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-gooey-effect { animation-name: bldBlob; animation-duration: 3000ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-magnetic-cursor { animation-name: bldMagnetic; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-fluid-distortion { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-pixel-explosion { animation-name: bldPixel; animation-duration: 950ms; }
+.bld-particle-dissolve { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-chromatic-aberration { animation-name: bldRgb; animation-duration: 900ms; animation-iteration-count: infinite; }
+.bld-rgb-split { animation-name: bldRgb; animation-duration: 900ms; animation-iteration-count: infinite; }
+.bld-digital-glitch { animation-name: bldGlitch; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-vhs-distortion { animation-name: bldGlitch; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-scanline-effect { animation-name: bldScanline; animation-duration: 1200ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-holographic-shine { animation-name: bldShimmer; animation-duration: 1900ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-liquid-button { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-smoke-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-ink-spread { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-ripple-distortion { animation-name: bldRipple; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-wave-distortion { animation-name: bldWave; animation-duration: 1100ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-glass-refraction { animation-name: bldGradient; animation-duration: 3200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-light-sweep { animation-name: bldShimmer; animation-duration: 1900ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-electric-border { animation-name: bldElectric; animation-duration: 1400ms; animation-iteration-count: infinite; }
+.bld-like-button-pop { animation-name: bldZoomIn; animation-duration: 650ms; }
+.bld-bookmark-toggle { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-heart-beat { animation-name: bldHeartBeat; animation-duration: 1300ms; animation-iteration-count: infinite; }
+.bld-copy-success { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-download-progress { animation-name: bldProgress; animation-duration: 1400ms; }
+.bld-notification-pulse { animation-name: bldPulse; animation-duration: 1300ms; animation-iteration-count: infinite; }
+.bld-tooltip-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-checkbox-bounce { animation-name: bldBounce; animation-duration: 950ms; animation-iteration-count: infinite; }
+.bld-toggle-slide { animation-name: bldSlideInUp; animation-duration: 700ms; }
+.bld-switch-elastic { animation-name: bldRubber; animation-duration: 950ms; }
+.bld-cursor-follow { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-magnetic-cursor-follow { animation-name: bldMagnetic; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-click-ripple { animation-name: bldRipple; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-drag-feedback { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-drop-feedback { animation-name: bldDrop; animation-duration: 900ms; }
+.bld-hover-feedback { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-focus-feedback { animation-name: bldStrokeWidth; animation-duration: 1400ms; animation-iteration-count: infinite; }
+.bld-success-checkmark { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-error-shake { animation-name: bldShake; animation-duration: 650ms; animation-iteration-count: infinite; }
+.bld-undo-feedback { animation-name: bldSpring; animation-duration: 750ms; }
+.bld-dashboard-entrance { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-dashboard-stagger { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-widget-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-chart-draw { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-chart-bar-grow { animation-name: bldBarGrow; animation-duration: 1100ms; }
+.bld-chart-line-draw { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-number-counter { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-stat-card-count-up { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-progress-bar-fill { animation-name: bldProgress; animation-duration: 1400ms; }
+.bld-circular-progress { animation-name: bldProgress; animation-duration: 1400ms; }
+.bld-activity-timeline-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-table-row-stagger { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-table-row-highlight { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-panel-expand { animation-name: bldPanelExpand; animation-duration: 850ms; }
+.bld-panel-collapse { animation-name: bldPanelCollapse; animation-duration: 900ms; animation-iteration-count: infinite; animation-direction: alternate; }
+.bld-dashboard-grid-rearrange { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-widget-drag { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-notification-stack { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-data-refresh-pulse { animation-name: bldPulse; animation-duration: 1300ms; animation-iteration-count: infinite; }
+.bld-live-status-indicator { animation-name: bldPulse; animation-duration: 1300ms; animation-iteration-count: infinite; }
+.bld-spring-motion { animation-name: bldSpring; animation-duration: 850ms; }
+.bld-elastic-motion { animation-name: bldRubber; animation-duration: 950ms; }
+.bld-inertia-motion { animation-name: bldInertia; animation-duration: 1000ms; }
+.bld-friction-motion { animation-name: bldInertia; animation-duration: 1000ms; }
+.bld-gravity-drop { animation-name: bldDrop; animation-duration: 900ms; }
+.bld-pendulum-motion { animation-name: bldPendulum; animation-duration: 1400ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-oscillation { animation-name: bldSwing; animation-duration: 1200ms; animation-iteration-count: infinite; }
+.bld-damping-motion { animation-name: bldInertia; animation-duration: 1000ms; }
+.bld-follow-motion { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-path-motion { animation-name: bldPath; animation-duration: 2600ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-motion-blur { animation-name: bldBlurFade; animation-duration: 850ms; }
+.bld-velocity-transition { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-stagger-motion { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-chain-reaction { animation-name: bldFadeUp; animation-duration: 700ms; }
+.bld-collision-motion { animation-name: bldCollision; animation-duration: 1100ms; animation-iteration-count: infinite; }
+.bld-floating-motion { animation-name: bldFloat; animation-duration: 2200ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-orbit-motion { animation-name: bldOrbit; animation-duration: 2400ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-spiral-motion { animation-name: bldSpiral; animation-duration: 1600ms; }
+.bld-wave-motion { animation-name: bldWave; animation-duration: 1100ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-magnetic-motion { animation-name: bldMagnetic; animation-duration: 1800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-cinematic-intro { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-hero-text-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-hero-image-entrance { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-split-screen-reveal { animation-name: bldRevealDoor; animation-duration: 900ms; }
+.bld-curtain-opening { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-door-opening { animation-name: bldRevealDoor; animation-duration: 900ms; }
+.bld-spotlight-reveal { animation-name: bldSpotlight; animation-duration: 2800ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-circular-mask-reveal { animation-name: bldRevealCircle; animation-duration: 1000ms; }
+.bld-fullscreen-preloader { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-logo-animation { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-logo-draw { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-logo-morph { animation-name: bldMorphShape; animation-duration: 1700ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+.bld-logo-particle-reveal { animation-name: bldReveal; animation-duration: 900ms; }
+.bld-section-pinning { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-horizontal-storytelling { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-infinite-marquee { animation-name: bldMarquee; animation-duration: 6000ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-infinite-logo-slider { animation-name: bldMarquee; animation-duration: 6000ms; animation-timing-function: linear; animation-iteration-count: infinite; }
+.bld-animated-timeline { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-scroll-driven-story { animation-name: bldFadeUp; animation-duration: 750ms; }
+.bld-cinematic-website-transition { animation-name: bldFadeUp; animation-duration: 750ms; }
+
+/* Useful interactive helpers (from Buildora 500 Animation Library) */
+.bld-hover-lift:hover { transform: translateY(-6px); transition: transform .25s var(--bld-ease); }
+.bld-hover-scale:hover { transform: scale(1.04); transition: transform .25s var(--bld-ease); }
+.bld-hover-glow:hover { box-shadow: 0 0 24px color-mix(in srgb, currentColor 35%, transparent); transition: box-shadow .25s ease; }
+.bld-infinite { animation-iteration-count: infinite !important; }
+.bld-once { animation-iteration-count: 1 !important; }
+.bld-slow { --bld-duration: 1400ms; }
+.bld-fast { --bld-duration: 300ms; }
+.bld-delay-1 { --bld-delay: 100ms; }
+.bld-delay-2 { --bld-delay: 200ms; }
+.bld-delay-3 { --bld-delay: 300ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="bld-"] {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

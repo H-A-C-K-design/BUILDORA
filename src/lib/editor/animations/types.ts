@@ -42,6 +42,9 @@ export interface AnimationEffectItem extends AnimationEffectSpec {
   id: string;
   exportName: string;
   fileName: string;
+  bldName: string;
+  bldCategory: string;
+  bldClassName: string;
   tags: string[];
   code: string;
   exampleCode: string;

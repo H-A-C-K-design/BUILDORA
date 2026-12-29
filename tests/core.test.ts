@@ -1032,4 +1032,20 @@ test("500-animation catalog covers 25 categories x 20 effects with valid lucide 
       sourcefile: `${item.exportName}Example.tsx`,
     });
   }
+
+  // Ensure every single uploaded bld-* class exists in buildora-animations.css with no non-fade bldFadeIn fallbacks
+  const cssPath = path.resolve("src/lib/editor/animations/buildora-animations.css");
+  const cssText = fs.readFileSync(cssPath, "utf8");
+  for (const item of ANIMATION_CATALOG) {
+    const ruleRe = new RegExp(`\\.${item.bldClassName}\\s*\\{([^}]+)\\}`);
+    const match = cssText.match(ruleRe);
+    assert.ok(match, `Missing CSS rule for .${item.bldClassName}`);
+    if (item.category !== "Fade Animations") {
+      assert.equal(
+        /animation-name:\s*bldFadeIn\b/.test(match[1]),
+        false,
+        `Non-fade effect .${item.bldClassName} should not fall back to bldFadeIn`
+      );
+    }
+  }
 });
