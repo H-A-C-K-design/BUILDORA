@@ -255,8 +255,44 @@ function isAccountWideFailure(err: unknown): boolean {
   );
 }
 
+export function isZeroQuotaModelError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /limit:\s*0\b|zero quota|free tier.*not available/i.test(msg);
+}
+
+export function isTransientCapacityError(err: unknown): boolean {
+  if (isZeroQuotaModelError(err) || isAccountWideFailure(err)) return false;
+  const status = (err as { status?: number })?.status;
+  if (status === 429 || status === 502 || status === 503 || status === 504) return true;
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /503|502|504|high demand|overloaded|temporarily unavailable|RESOURCE_EXHAUSTED|rate limit|429/i.test(
+    msg
+  );
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("ABORTED_BY_USER"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("ABORTED_BY_USER"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function summarizeProviderError(model: string, err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err ?? "Model error");
+  if (isZeroQuotaModelError(err)) {
+    return `${model}: unavailable on Free Tier (limit: 0)`;
+  }
   if (/FreeUsageLimitError|free usage limit reached/i.test(msg)) {
     return `${model}: OpenCode free usage limit reached`;
   }
@@ -954,6 +990,74 @@ export async function runTextModel(opts: {
 
   const hasImageInputs = (opts.attachments ?? []).some((att) => isImageAttachment(att));
   const perAttemptTimeoutMs = opts.jsonSchema ? DEFAULT_JSON_TIMEOUT_MS : DEFAULT_TEXT_TIMEOUT_MS;
+  const retryableGeminiModels: string[] = [];
+
+  const invokeCandidate = async (candidateModel: string): Promise<ModelTextResult> => {
+    const { provider, model } = normalizeModelId(candidateModel);
+    const attemptSignal = composeAbortSignal(opts.signal, perAttemptTimeoutMs);
+    const result =
+      provider === "custom"
+        ? await invokeCustomOnce({
+            userId: opts.userId,
+            model,
+            systemInstruction: opts.systemInstruction,
+            prompt: opts.prompt,
+            attachments: opts.attachments,
+            jsonSchema: opts.jsonSchema,
+            signal: attemptSignal,
+            skipAutoSpawn: opts.skipAutoSpawn,
+          })
+        : provider === "anthropic"
+        ? await invokeAnthropicOnce({
+            userId: opts.userId,
+            model,
+            systemInstruction: opts.systemInstruction,
+            prompt: opts.prompt,
+            attachments: opts.attachments,
+            jsonSchema: opts.jsonSchema,
+            signal: attemptSignal,
+          })
+        : provider === "openai"
+        ? await invokeOpenAiOnce({
+            userId: opts.userId,
+            model,
+            systemInstruction: opts.systemInstruction,
+            prompt: opts.prompt,
+            attachments: opts.attachments,
+            jsonSchema: opts.jsonSchema,
+            signal: attemptSignal,
+          })
+        : provider === "opencode"
+        ? await invokeOpenCodeOnce({
+            userId: opts.userId,
+            model,
+            systemInstruction: opts.systemInstruction,
+            prompt: opts.prompt,
+            attachments: opts.attachments,
+            jsonSchema: opts.jsonSchema,
+            sessionId: opts.sessionId,
+            signal: attemptSignal,
+          })
+        : await invokeGeminiOnce({
+            userId: opts.userId,
+            model,
+            systemInstruction: opts.systemInstruction,
+            prompt: opts.prompt,
+            attachments: opts.attachments,
+            previousInteractionId:
+              model === initialModel ? opts.previousInteractionId : null,
+            jsonSchema: opts.jsonSchema,
+            signal: attemptSignal,
+          });
+    if (model !== initialModel) {
+      return {
+        ...result,
+        switchedFrom: initialModel,
+        switchReason: failures[0] || "Primary model unavailable",
+      };
+    }
+    return result;
+  };
 
   for (const candidateModel of candidates) {
     if (opts.signal?.aborted) {
@@ -967,72 +1071,8 @@ export async function runTextModel(opts: {
       continue;
     }
 
-    const attemptSignal = composeAbortSignal(opts.signal, perAttemptTimeoutMs);
-
     try {
-      const result =
-        provider === "custom"
-          ? await invokeCustomOnce({
-              userId: opts.userId,
-              model,
-              systemInstruction: opts.systemInstruction,
-              prompt: opts.prompt,
-              attachments: opts.attachments,
-              jsonSchema: opts.jsonSchema,
-              signal: attemptSignal,
-              skipAutoSpawn: opts.skipAutoSpawn,
-            })
-          : provider === "anthropic"
-          ? await invokeAnthropicOnce({
-              userId: opts.userId,
-              model,
-              systemInstruction: opts.systemInstruction,
-              prompt: opts.prompt,
-              attachments: opts.attachments,
-              jsonSchema: opts.jsonSchema,
-              signal: attemptSignal,
-            })
-          : provider === "openai"
-          ? await invokeOpenAiOnce({
-              userId: opts.userId,
-              model,
-              systemInstruction: opts.systemInstruction,
-              prompt: opts.prompt,
-              attachments: opts.attachments,
-              jsonSchema: opts.jsonSchema,
-              signal: attemptSignal,
-            })
-          : provider === "opencode"
-          ? await invokeOpenCodeOnce({
-              userId: opts.userId,
-              model,
-              systemInstruction: opts.systemInstruction,
-              prompt: opts.prompt,
-              attachments: opts.attachments,
-              jsonSchema: opts.jsonSchema,
-              sessionId: opts.sessionId,
-              signal: attemptSignal,
-            })
-          : await invokeGeminiOnce({
-              userId: opts.userId,
-              model,
-              systemInstruction: opts.systemInstruction,
-              prompt: opts.prompt,
-              attachments: opts.attachments,
-              previousInteractionId:
-                model === initialModel ? opts.previousInteractionId : null,
-              jsonSchema: opts.jsonSchema,
-              signal: attemptSignal,
-            });
-
-      if (model !== initialModel) {
-        return {
-          ...result,
-          switchedFrom: initialModel,
-          switchReason: failures[0] || "Primary model unavailable",
-        };
-      }
-      return result;
+      return await invokeCandidate(candidateModel);
     } catch (err) {
       if (opts.signal?.aborted || (err instanceof Error && err.message === "ABORTED_BY_USER")) {
         throw err;
@@ -1040,6 +1080,23 @@ export async function runTextModel(opts: {
       failures.push(summarizeProviderError(model, err));
       if (isAccountWideFailure(err)) {
         exhaustedProviders.add(provider);
+      } else if (provider === "gemini" && isTransientCapacityError(err)) {
+        retryableGeminiModels.push(candidateModel);
+      }
+    }
+  }
+
+  // Second-wave short backoff retry on healthy Gemini models that returned transient 503/429
+  if (retryableGeminiModels.length > 0 && !exhaustedProviders.has("gemini")) {
+    await sleepWithAbort(1500 + Math.floor(Math.random() * 500), opts.signal);
+    for (const candidateModel of retryableGeminiModels.slice(0, 3)) {
+      if (opts.signal?.aborted) throw new Error("ABORTED_BY_USER");
+      try {
+        return await invokeCandidate(candidateModel);
+      } catch (err) {
+        if (opts.signal?.aborted || (err instanceof Error && err.message === "ABORTED_BY_USER")) {
+          throw err;
+        }
       }
     }
   }
@@ -1113,6 +1170,7 @@ export async function* streamTextModel(opts: {
   };
 
   const hasImageInputs = (opts.attachments ?? []).some((att) => isImageAttachment(att));
+  const retryableGeminiStreamModels: string[] = [];
 
   for (const candidateModel of candidates) {
     if (opts.signal?.aborted) {
@@ -1344,6 +1402,8 @@ export async function* streamTextModel(opts: {
           failures.push(summarizeProviderError(model, err));
           if (isAccountWideFailure(err)) {
             exhaustedProviders.add("gemini");
+          } else if (isTransientCapacityError(err)) {
+            retryableGeminiStreamModels.push(model);
           }
           break;
         }
@@ -1355,6 +1415,45 @@ export async function* streamTextModel(opts: {
 
     if (geminiFailedBeforeDelta) {
       continue;
+    }
+  }
+
+  // Second-wave non-streaming backoff retry if all Gemini streams hit transient 503/429
+  if (retryableGeminiStreamModels.length > 0 && !exhaustedProviders.has("gemini")) {
+    await sleepWithAbort(1500 + Math.floor(Math.random() * 500), opts.signal);
+    for (const model of retryableGeminiStreamModels.slice(0, 3)) {
+      if (opts.signal?.aborted) throw new Error("ABORTED_BY_USER");
+      try {
+        const attemptSignal = composeAbortSignal(opts.signal, DEFAULT_TEXT_TIMEOUT_MS);
+        const result = await invokeGeminiOnce({
+          userId: opts.userId,
+          model,
+          systemInstruction: opts.systemInstruction,
+          prompt: opts.prompt,
+          attachments: opts.attachments,
+          previousInteractionId: null,
+          signal: attemptSignal,
+        });
+        yield { type: "delta", text: result.text };
+        yield {
+          type: "completed",
+          fullText: result.text,
+          interactionId: result.interactionId,
+          modelUsed: model,
+          promptTokens: result.promptTokens,
+          completionTokens: result.completionTokens,
+          totalTokens: result.totalTokens,
+          ...(result.truncated ? { truncated: true } : {}),
+          ...(model !== initialModel
+            ? { switchedFrom: initialModel, switchReason: failures[0] }
+            : {}),
+        };
+        return;
+      } catch (err) {
+        if (opts.signal?.aborted || (err instanceof Error && err.message === "ABORTED_BY_USER")) {
+          throw err;
+        }
+      }
     }
   }
 

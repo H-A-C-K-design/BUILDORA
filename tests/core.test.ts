@@ -205,12 +205,22 @@ test("Failover candidate router prioritizes healthy Gemini fallback and cross-pr
     cloudHost: "Render",
     geminiOnly: true,
   });
-  assert.equal(renderExhaustErr.includes("Gemini generation failed"), true);
-  assert.equal(renderExhaustErr.includes("On Render, update GEMINI_API_KEY"), true);
+  assert.equal(renderExhaustErr.includes("temporarily busy or rate-limited"), true);
+  assert.equal(renderExhaustErr.includes("Render Environment Variables"), true);
 
   const geminiOnlyChain = buildFailoverCandidateList("qwen2.5-coder-7b-local", true, true);
   assert.equal(geminiOnlyChain[0], GEMINI_DEFAULT_MODEL);
   assert.equal(geminiOnlyChain.every((m) => m.startsWith("gemini-")), true);
+  assert.equal(geminiOnlyChain.includes("gemini-3.8-flash"), true);
+  assert.equal(geminiOnlyChain.includes("gemini-4-helium"), true);
+  assert.equal(
+    geminiOnlyChain.indexOf("gemini-3.8-flash") < geminiOnlyChain.indexOf("gemini-4-neon"),
+    true
+  );
+  assert.equal(
+    geminiOnlyChain.indexOf("gemini-4-helium") < geminiOnlyChain.indexOf("gemini-4-carbon"),
+    true
+  );
 
   assert.deepEqual(normalizeModelId("opencode:deepseek-v4.1-flash-free"), {
     provider: "opencode",

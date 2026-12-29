@@ -3,6 +3,28 @@ export const HYBRID_MIX_MODEL_ID = "buildora-mix-llm-gemini" as const;
 
 export const ALLOWED_GEMINI_MODELS = [
   "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-4-helium",
+  "gemini-3.5-flash",
+  "gemini-3.7-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gemini-4-carbon",
+] as const;
+
+/**
+ * Ordered by verified live reliability on both Free and Paid Gemini tiers.
+ * Models with `limit: 0` on Free Tier (`gemini-4-neon`, `gemini-4-carbon`) stay
+ * at the tail so they never block healthy Flash/Helium fallbacks.
+ */
+export const GEMINI_FAILOVER_CHAIN = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-4-helium",
+  "gemini-3.5-flash",
+  "gemini-3.7-flash",
+  "gemini-3.1-flash-lite",
   "gemini-4-hydrogen",
   "gemini-4-neon",
   "gemini-4-carbon",
@@ -193,7 +215,7 @@ export function buildFailoverCandidateList(
     if (!allowFailover) {
       return [start];
     }
-    const list: string[] = [start, ...ALLOWED_GEMINI_MODELS];
+    const list: string[] = [start, ...GEMINI_FAILOVER_CHAIN];
     if (includeOpenCode) {
       list.push(
         "opencode:deepseek-v4.1-flash-free",
@@ -238,9 +260,9 @@ export function formatModelExhaustionMessage(opts: {
   const joined = opts.failures.join("; ");
   if (opts.geminiOnly) {
     if (opts.cloudHost) {
-      return `Gemini generation failed (${joined}). On ${opts.cloudHost}, update GEMINI_API_KEY in Environment Variables (local .env.local does not deploy) or save your Gemini API key in Dashboard -> Integrations.`;
+      return `Gemini servers are temporarily busy or rate-limited (${joined}). Retry in a few seconds, verify GEMINI_API_KEY in ${opts.cloudHost} Environment Variables (local .env.local does not deploy), or save an upgraded key in Dashboard -> Integrations.`;
     }
-    return `Gemini generation failed (${joined}). Add a valid GEMINI_API_KEY in .env.local or Dashboard -> Integrations.`;
+    return `Gemini servers are temporarily busy or rate-limited (${joined}). Retry in a few seconds, or add a higher-quota GEMINI_API_KEY in .env.local or Dashboard -> Integrations.`;
   }
   if (!opts.allowFailover) {
     if (/QLoRA|GPU.*busy/i.test(joined)) {
