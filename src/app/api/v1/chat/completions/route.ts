@@ -7,6 +7,7 @@ import {
   isServerlessRuntime,
   LocalLlmRuntimeError,
 } from "@/lib/ai/local-runtime";
+import { applyPositiveApiSystemPrompt } from "@/lib/ai/prompt-context";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +112,9 @@ export async function POST(req: Request) {
       headers,
       body: JSON.stringify({
         ...payload,
+        ...(payload.messages !== undefined
+          ? { messages: applyPositiveApiSystemPrompt(payload.messages) }
+          : {}),
         model: requestedModel,
       }),
       signal: AbortSignal.any

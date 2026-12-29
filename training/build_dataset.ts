@@ -6,6 +6,7 @@ import { INITIAL_WEBSITE_EXAMPLES } from "./examples_initial.ts";
 import { getAllTrainingExamples } from "./examples_followup_and_agents.ts";
 import { MODULAR_REVEAL_EXAMPLES } from "./examples_modular_reveal.ts";
 import { MORE_MODULAR_EXAMPLES } from "./examples_modular_more.ts";
+import { POSITIVE_RESPONSE_EXAMPLES } from "./examples_positive_responses.ts";
 import { toChatMessages, type WebsiteSpec } from "./prompt_templates.ts";
 
 function extractBuildoraFiles(responseText: string): Array<{ path: string; language: string; content: string }> {
@@ -40,6 +41,20 @@ function deterministicShuffle<T>(items: T[], seed = 42): T[] {
 }
 
 async function verifySpec(spec: WebsiteSpec): Promise<void> {
+  if (spec.taskType === "positive_guidance") {
+    const body = spec.assistantResponse.trim();
+    if (body.length < 180) {
+      throw new Error(`Guidance example ${spec.id} is too short to be explanatory`);
+    }
+    if (!body.includes("###")) {
+      throw new Error(`Guidance example ${spec.id} should include structured headings (###)`);
+    }
+    if (/\bTODO\b|lorem ipsum/i.test(body)) {
+      throw new Error(`Guidance example ${spec.id} contains placeholder text`);
+    }
+    return;
+  }
+
   if (spec.taskType === "planner_json") {
     const parsed = JSON.parse(spec.assistantResponse) as Record<string, unknown>;
     for (const reqKey of ["summary", "isIncrementalModification", "pages", "apis", "databaseTables", "filesToWrite"]) {
@@ -103,6 +118,7 @@ export async function buildDataset(): Promise<void> {
     ...getAllTrainingExamples(),
     ...MODULAR_REVEAL_EXAMPLES,
     ...MORE_MODULAR_EXAMPLES,
+    ...POSITIVE_RESPONSE_EXAMPLES,
   ];
   const seenIds = new Set<string>();
   for (const spec of allSpecs) {

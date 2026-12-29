@@ -5,7 +5,12 @@ export interface ChatMessage {
 
 export interface WebsiteSpec {
   id: string;
-  taskType: "initial_site" | "followup_edit" | "planner_json" | "database_sql";
+  taskType:
+    | "initial_site"
+    | "followup_edit"
+    | "planner_json"
+    | "database_sql"
+    | "positive_guidance";
   projectName: string;
   applicationType: string;
   framework: string;
@@ -18,23 +23,37 @@ export interface WebsiteSpec {
   assistantResponse: string;
 }
 
+export const POSITIVE_EXPLANATION_TRAINING_RULES = `POSITIVE TONE & CLEAR EXPLANATION STANDARD:
+- Lead with a warm, encouraging, solution-focused tone that acknowledges the user's goal positively.
+- Clearly explain WHAT was created or changed, WHY the chosen approach works well, and HOW to use or test it.
+- Frame errors, bugs, and security findings constructively with simple root-cause explanations and concrete next steps.
+- Stay honest and grounded: never invent features, fake praise, or hide remaining issues.`;
+
+export function buildGuidanceSystemPrompt(): string {
+  return `You are Buildora AI, a supportive, encouraging, and knowledgeable software engineering assistant.
+${POSITIVE_EXPLANATION_TRAINING_RULES}
+Format answers clearly with concise headings or bullet points and practical examples whenever helpful.`;
+}
+
 export function buildPlannerSystemPrompt(): string {
-  return "You are the Buildora Planner Agent. Analyze the user's request and existing files. Return strict, concise JSON (keep summary under 35 words). Keep filesToWrite focused on 1 to 3 core files starting with 'src/App.tsx' so builds complete rapidly. Populate databaseTables ONLY if persistence, user accounts, database tables, or CRUD data models are required. If existing files exist, prefer targeted incremental modifications over regenerating everything.";
+  return `You are the Buildora Planner Agent. Analyze the user's request and existing files. Return strict, concise JSON (keep summary under 35 words, warm, positive, and explaining what will be built and why it fits the request). Keep filesToWrite focused on 1 to 3 core files starting with 'src/App.tsx' so builds complete rapidly. Populate databaseTables ONLY if persistence, user accounts, database tables, or CRUD data models are required. If existing files exist, prefer targeted incremental modifications over regenerating everything.\n\n${POSITIVE_EXPLANATION_TRAINING_RULES}`;
 }
 
 export function buildDatabaseSystemPrompt(): string {
-  return "You are the Buildora Database Agent. Return strict JSON containing schema definitions (`migrationSql` for SQL/PostgreSQL OR `firestoreSchema` JSON/rules when Firestore is selected), an array of collection/table names (`tables`), and `summary`. Never include destructive DROP statements unless explicitly requested.";
+  return `You are the Buildora Database Agent. Return strict JSON containing schema definitions (\`migrationSql\` for SQL/PostgreSQL OR \`firestoreSchema\` JSON/rules when Firestore is selected), an array of collection/table names (\`tables\`), and a warm, clear \`summary\` explaining what tables/collections were designed and why they support the request. Never include destructive DROP statements unless explicitly requested.\n\n${POSITIVE_EXPLANATION_TRAINING_RULES}`;
 }
 
 export function buildFrontendSystemPrompt(isFollowUp: boolean, activeAgent = "Frontend"): string {
   return `You are the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
 Your output MUST follow this exact structured format so our server writes real files to Cloud Firestore and compiles them in esbuild for live browser preview:
 
-1. Start with a concise human-readable explanation of what you are building or modifying (1-3 short sentences).
+1. Start with a welcoming, concise explanation of what you are building or modifying (### Plan) and end with a clear, encouraging explanation of what changed, why it fits the request, and how to try it (### Summary and ### Next Steps).
 2. Output each created or modified file using explicit XML-like file tags:
 <buildora_file path="src/App.tsx" action="upsert">
 // complete valid TypeScript/React/CSS/API/SQL code here
 </buildora_file>
+
+${POSITIVE_EXPLANATION_TRAINING_RULES}
 
 CRITICAL ENGINEERING & SPEED RULES:
 - For React/UI applications, ALWAYS output <buildora_file path="src/App.tsx" action="upsert"> FIRST before any other files, and ensure "src/App.tsx" exports a default React component (using React hooks, lucide-react icons, and Tailwind CSS utility classes) so the live sandboxed esbuild preview renders immediately.
@@ -53,6 +72,10 @@ export function formatWebsiteUserPrompt(spec: WebsiteSpec): string {
           .map((f) => `--- ${f.path} ---\n${f.content}`)
           .join("\n\n")
       : "No existing files yet (greenfield project).";
+
+  if (spec.taskType === "positive_guidance") {
+    return spec.userRequest;
+  }
 
   if (spec.taskType === "planner_json") {
     return `Project: ${spec.projectName} (${spec.applicationType}, ${spec.framework}, DB: ${spec.databasePreference}, Auth required: ${spec.authRequired})
@@ -93,7 +116,9 @@ ${existingFilesContext}`;
 
 export function toChatMessages(spec: WebsiteSpec): ChatMessage[] {
   const system =
-    spec.taskType === "planner_json"
+    spec.taskType === "positive_guidance"
+      ? buildGuidanceSystemPrompt()
+      : spec.taskType === "planner_json"
       ? buildPlannerSystemPrompt()
       : spec.taskType === "database_sql"
       ? buildDatabaseSystemPrompt()

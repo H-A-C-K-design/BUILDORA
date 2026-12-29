@@ -72,9 +72,13 @@ import {
   isLikelyTruncatedSource,
 } from "../src/lib/ai/code-repair.ts";
 import {
+  ANTIGRAVITY_BUILDER_STYLE_RULES,
   ANTIGRAVITY_PLANNER_INSTRUCTION,
+  POSITIVE_API_SYSTEM_PROMPT,
+  POSITIVE_EXPLANATION_STYLE_RULES,
   SCREENSHOT_ANALYSIS_RULES,
   WEBSITE_DETAIL_SPEC,
+  applyPositiveApiSystemPrompt,
   buildConversationHistoryContext,
   buildWorkspaceFilesContext,
   formatFinalAssistantResponse,
@@ -1105,4 +1109,56 @@ test("14 Jitter-inspired motion templates validate cleanly against lucide-react,
       assert.equal(ruleRe.test(cssText), true, `Missing CSS class .${cls} used by ${item.name}`);
     }
   }
+});
+
+test("Positive response & explanation rules apply across planner, builder, and external API gateway", () => {
+  assert.equal(POSITIVE_EXPLANATION_STYLE_RULES.includes("encouraging"), true);
+  assert.equal(POSITIVE_EXPLANATION_STYLE_RULES.includes("Explain WHAT"), true);
+  assert.equal(POSITIVE_EXPLANATION_STYLE_RULES.includes("Explain WHY"), true);
+  assert.equal(POSITIVE_EXPLANATION_STYLE_RULES.includes("Explain HOW"), true);
+
+  assert.equal(
+    ANTIGRAVITY_PLANNER_INSTRUCTION.includes("POSITIVE TONE & CLEAR EXPLANATION STANDARD"),
+    true
+  );
+  assert.equal(
+    ANTIGRAVITY_BUILDER_STYLE_RULES.includes("POSITIVE TONE & CLEAR EXPLANATION STANDARD"),
+    true
+  );
+  assert.equal(
+    POSITIVE_API_SYSTEM_PROMPT.includes("POSITIVE TONE & CLEAR EXPLANATION STANDARD"),
+    true
+  );
+
+  // Prepends system prompt when absent
+  const injected = applyPositiveApiSystemPrompt([
+    { role: "user", content: "Explain React hooks." },
+  ]) as Array<{ role: string; content: string }>;
+  assert.equal(injected.length, 2);
+  assert.equal(injected[0].role, "system");
+  assert.equal(injected[0].content.includes("POSITIVE TONE & CLEAR EXPLANATION STANDARD"), true);
+
+  // Merges cleanly with existing leading system message and stays idempotent
+  const merged = applyPositiveApiSystemPrompt([
+    { role: "system", content: "You specialize in TypeScript." },
+    { role: "user", content: "Help me debug." },
+  ]) as Array<{ role: string; content: string }>;
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].content.includes("You specialize in TypeScript."), true);
+  assert.equal(merged[0].content.includes("POSITIVE TONE & CLEAR EXPLANATION STANDARD"), true);
+
+  const twice = applyPositiveApiSystemPrompt(merged);
+  assert.equal(twice, merged);
+
+  // Leaves non-array payloads untouched
+  assert.equal(applyPositiveApiSystemPrompt(undefined), undefined);
+
+  // Positive fallback wording when model returns empty prose
+  const fallback = formatFinalAssistantResponse({
+    rawAssistantText: "",
+    changedPaths: ["src/App.tsx"],
+    testSummary: "Great news — compiled 1 files cleanly with 0 errors.",
+  });
+  assert.equal(fallback.includes("Great — I completed the requested update"), true);
+  assert.equal(fallback.includes("### Verification"), true);
 });

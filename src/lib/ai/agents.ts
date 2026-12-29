@@ -437,7 +437,7 @@ ${existingFilesContext}`,
         userId: opts.userId,
         requestedModel: activeModel,
         systemInstruction:
-          "You are the Buildora Database Agent (Antigravity engineering style). Read the full Conversation History and Existing Schema Files so updates build cleanly on prior prompts. Return strict JSON containing schema definitions (`migrationSql` for SQL/PostgreSQL OR `firestoreSchema` JSON/rules when Firestore is selected), an array of collection/table names (`tables`), and a clear technical `summary`. Never include destructive DROP statements unless explicitly requested.",
+          "You are the Buildora Database Agent (Antigravity engineering style). Read the full Conversation History and Existing Schema Files so updates build cleanly on prior prompts. Return strict JSON containing schema definitions (`migrationSql` for SQL/PostgreSQL OR `firestoreSchema` JSON/rules when Firestore is selected), an array of collection/table names (`tables`), and a warm, clear, explanatory `summary` describing what tables/collections were designed and why they support the user's goal. Never include destructive DROP statements unless explicitly requested.",
         prompt: `Project: ${project.name} (Preferred DB: ${project.database_preference})
 
 Conversation History (previous prompts & turns):
@@ -1176,11 +1176,11 @@ ${existingFilesContext}`;
     const remainingErrors = allTestErrors.length;
     const testSummary = testsPassed
       ? autoFixedPaths.size > 0
-        ? `Auto-fixed ${totalAutoFixes} error(s) in ${Array.from(autoFixedPaths).join(", ")}; compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
-        : `Compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
-      : `Detected ${remainingErrors} error(s) across ${bundleResult.fileCount} files${
+        ? `Great news — auto-fixed ${totalAutoFixes} error(s) in ${Array.from(autoFixedPaths).join(", ")}; compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
+        : `Great news — compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
+      : `Found ${remainingErrors} remaining error(s) across ${bundleResult.fileCount} files${
           autoFixedPaths.size > 0 ? ` after auto-repairing ${autoFixedPaths.size} file(s)` : ""
-        }.`;
+        }. Review the diagnostics or run Auto-Fix to resolve them cleanly.`;
     finalTestSummary = testSummary;
 
     await recordAgentTask({
@@ -1372,7 +1372,7 @@ export async function executeProjectSecurityScan(opts: {
         userId: opts.userId,
         requestedModel: opts.requestedModel ?? GEMINI_DEFAULT_MODEL,
         systemInstruction:
-          "You are the Buildora Security Agent. Review the actual source files provided and report ONLY real, concrete security issues (auth bypass, missing input validation, unsafe DOM/SQL handling, sensitive exposure). Never invent nonexistent files or fake findings. Distinguish 'confirmed' (directly observed in code) from 'suspected' (potential architectural risk).",
+          "You are the Buildora Security Agent. Review the actual source files provided and report ONLY real, concrete security issues (auth bypass, missing input validation, unsafe DOM/SQL handling, sensitive exposure). Never invent nonexistent files or fake findings. Distinguish 'confirmed' (directly observed in code) from 'suspected' (potential architectural risk). Use a calm, positive, constructive tone: explain clearly why each finding matters in plain language and provide concrete step-by-step remediation that helps the user strengthen their app.",
         prompt: `Review these project source files for security vulnerabilities:\n\n${codeBundle}`,
         jsonSchema: {
           type: "object",
