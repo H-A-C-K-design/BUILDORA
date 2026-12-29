@@ -1315,10 +1315,10 @@ export default function BuilderWorkspace({
                           ? "bg-[#0D343E] text-white border-[#0D343E]"
                           : "bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#4B5563] border-transparent"
                       }`}
-                      title="Import Buildora components, animations, or templates"
+                      title="Import Buildora Motion Templates (500)"
                     >
                       <Blocks className="w-3 h-3" />
-                      <span>Components{selectedCatalog.length > 0 ? ` (${selectedCatalog.length})` : ""}</span>
+                      <span>Templates{selectedCatalog.length > 0 ? ` (${selectedCatalog.length})` : ""}</span>
                     </button>
                     <button
                       type="button"

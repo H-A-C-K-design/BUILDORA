@@ -187,7 +187,7 @@ export default function DashboardShell({
     { label: "AI Studio", href: builderHref, icon: Sparkles },
     { label: "Projects", href: "/dashboard/projects", icon: FolderKanban },
     { label: "Create Project", href: "/dashboard/projects/new", icon: PlusSquare },
-    { label: "Components", href: "/dashboard/components", icon: Blocks },
+    { label: "Motion Templates", href: "/dashboard/components", icon: Blocks },
     {
       label: "Security",
       href: "/dashboard/security",

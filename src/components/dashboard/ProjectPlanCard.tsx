@@ -64,7 +64,7 @@ export default function ProjectPlanCard({
         {totalAssets > 0 && (
           <span className="inline-flex items-center gap-1 rounded-full bg-[#0D343E]/10 text-[#0D343E] px-2 py-0.5 text-[10px] font-medium">
             <Blocks className="w-2.5 h-2.5" />
-            {totalAssets} Library Import(s)
+            {totalAssets} Motion Template(s)
           </span>
         )}
       </div>
@@ -109,7 +109,7 @@ export default function ProjectPlanCard({
           </div>
           {totalAssets > 0 && (
             <div className="space-y-1">
-              <strong className="text-[#111827]">Buildora Components to Import:</strong>
+              <strong className="text-[#111827]">Motion Templates to Import:</strong>
               <div className="flex flex-wrap gap-1 pt-0.5">
                 {[
                   ...(plan.recommendedComponents ?? []),

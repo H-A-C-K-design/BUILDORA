@@ -43,6 +43,7 @@ import {
   ANIMATION_CATEGORIES,
 } from "../src/lib/editor/animation-catalog.ts";
 import {
+  INSPIRATION_SITES,
   JITTER_TEMPLATES_URL,
   MOTION_TEMPLATE_CATEGORIES,
   MOTION_TEMPLATES,
@@ -1078,40 +1079,43 @@ test("500-animation catalog covers 25 categories x 20 effects with valid lucide 
   }
 });
 
-test("14 Jitter-inspired motion templates validate cleanly against lucide-react, esbuild, and buildora-animations.css", async () => {
-  assert.equal(MOTION_TEMPLATES.length, 14);
-  assert.equal(MOTION_TEMPLATE_CATEGORIES.length, 15);
+test("500 multi-site motion templates cover 25 categories x 20 effects with valid lucide icons, esbuild TSX, and keyframes", async () => {
+  assert.equal(MOTION_TEMPLATES.length, 500);
+  assert.equal(MOTION_TEMPLATE_CATEGORIES.length, 26);
+  assert.equal(INSPIRATION_SITES.length, 7);
   assert.equal(JITTER_TEMPLATES_URL, "https://jitter.video/templates/");
 
+  const validSiteUrls = new Set(INSPIRATION_SITES.map((s) => s.url));
+  const usedSiteIds = new Set<string>();
   const ids = new Set<string>();
   const exportNames = new Set<string>();
   const fileNames = new Set<string>();
-  const categories = new Set<string>();
+  const counts = new Map<string, number>();
 
   for (let i = 0; i < MOTION_TEMPLATES.length; i += 1) {
     const item = MOTION_TEMPLATES[i];
     assert.equal(item.number, i + 1);
-    assert.equal(item.referenceUrl, JITTER_TEMPLATES_URL);
+    assert.equal(validSiteUrls.has(item.referenceUrl), true, `Unexpected site URL: ${item.referenceUrl}`);
     assert.equal(ids.has(item.id), false, `Duplicate id: ${item.id}`);
     assert.equal(exportNames.has(item.exportName), false, `Duplicate exportName: ${item.exportName}`);
     assert.equal(fileNames.has(item.fileName), false, `Duplicate fileName: ${item.fileName}`);
-    assert.equal(categories.has(item.category), false, `Duplicate category: ${item.category}`);
+    usedSiteIds.add(item.referenceSiteId);
     ids.add(item.id);
     exportNames.add(item.exportName);
     fileNames.add(item.fileName);
-    categories.add(item.category);
+    counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
   }
 
   for (const cat of MOTION_TEMPLATE_CATEGORIES.slice(1)) {
-    assert.equal(categories.has(cat), true, `Missing template for category ${cat}`);
+    assert.equal(counts.get(cat), 20, `Expected 20 templates in ${cat}`);
   }
+  assert.equal(usedSiteIds.size, INSPIRATION_SITES.length, "Expected all 7 inspiration sites to be represented");
 
   const lucideErrors = validateLucideImports(
-    MOTION_TEMPLATES.map((item) => ({
-      path: item.fileName,
-      language: "typescript",
-      content: item.code,
-    }))
+    MOTION_TEMPLATES.flatMap((item) => [
+      { path: item.fileName, language: "typescript", content: item.code },
+      { path: `${item.fileName}.example.tsx`, language: "typescript", content: item.exampleCode },
+    ])
   );
   assert.deepEqual(lucideErrors, []);
 
@@ -1123,9 +1127,21 @@ test("14 Jitter-inspired motion templates validate cleanly against lucide-react,
       loader: "tsx",
       sourcefile: item.fileName,
     });
+    await esbuild.transform(item.exampleCode, {
+      loader: "tsx",
+      sourcefile: `${item.exportName}Example.tsx`,
+    });
     for (const cls of item.bldClasses) {
-      const ruleRe = new RegExp(`\\.${cls}\\s*\\{`);
-      assert.equal(ruleRe.test(cssText), true, `Missing CSS class .${cls} used by ${item.name}`);
+      const ruleRe = new RegExp(`\\.${cls}\\s*\\{([^}]+)\\}`);
+      const match = cssText.match(ruleRe);
+      assert.ok(match, `Missing CSS class .${cls} used by ${item.name}`);
+      if (item.category !== "Fade Animations") {
+        assert.equal(
+          /animation-name:\s*bldFadeIn\b/.test(match[1]),
+          false,
+          `Non-fade motion template .${cls} should not fall back to bldFadeIn`
+        );
+      }
     }
   }
 });
@@ -1302,32 +1318,28 @@ test("Intelligent Conversational Website Engine passes all 7 acceptance scenario
   );
   assert.equal(mergedReq.features.length >= t1Req.features.length, true);
 
-  // Catalog matching + real file materialization compiles cleanly with esbuild!
+  // Catalog matching + real Motion Template materialization compiles cleanly with esbuild!
   const matched = matchBuildoraCatalogForPrompt({ prompt: t2Prompt, category: "E-commerce" });
-  assert.equal(matched.components.length >= 1, true);
-  assert.equal(matched.animations.length >= 1, true);
+  assert.equal(matched.components.length, 0);
+  assert.equal(matched.animations.length, 0);
   assert.equal(matched.templates.length >= 1, true);
 
-  const searched = searchBuildoraCatalog("dock", 5);
+  const searched = searchBuildoraCatalog("marquee", 5);
   assert.equal(searched.length >= 1, true);
 
   const materialized = resolveCatalogFilesToMaterialize({
-    components: [matched.components[0]],
-    animations: [matched.animations[0]],
-    templates: [matched.templates[0]],
+    templates: [matched.templates[0], matched.templates[1]].filter(Boolean),
   });
   assert.equal(
     materialized.some((f) => f.path === "src/styles/buildora-animations.css"),
     true
   );
   const importCtx = buildCatalogImportContext(materialized);
-  assert.equal(importCtx.includes("BUILDORA LIBRARY COMPONENTS ALREADY IMPORTED"), true);
+  assert.equal(importCtx.includes("BUILDORA MOTION TEMPLATES ALREADY IMPORTED"), true);
 
-  const compFile = materialized.find((f) => f.assetRef?.kind === "component");
   const tplFile = materialized.find((f) => f.assetRef?.kind === "template");
-  assert.ok(compFile && tplFile);
+  assert.ok(tplFile);
 
-  const appRelComp = `./${compFile.path.replace(/^src\//, "").replace(/\.tsx$/, "")}`;
   const appRelTpl = `./${tplFile.path.replace(/^src\//, "").replace(/\.tsx$/, "")}`;
   const bundle = await bundleProjectPreview(
     [
@@ -1341,14 +1353,13 @@ test("Intelligent Conversational Website Engine passes all 7 acceptance scenario
         language: "typescript",
         content: `import React from "react";
 import "./styles/buildora-animations.css";
-import { ${compFile.exportName} } from "${appRelComp}";
 import { ${tplFile.exportName} } from "${appRelTpl}";
 export default function App() {
-  return (<div><${compFile.exportName} /><${tplFile.exportName} /></div>);
+  return (<div><${tplFile.exportName} /></div>);
 }`,
       },
     ],
-    "CatalogImportCheck"
+    "MotionTemplateImportCheck"
   );
   assert.equal(bundle.success, true, `Catalog import bundle failed: ${JSON.stringify(bundle.errors)}`);
   assert.equal(bundle.html.includes("bld-"), true);

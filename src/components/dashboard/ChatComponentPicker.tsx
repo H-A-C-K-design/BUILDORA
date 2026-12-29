@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Blocks, Check, Search, Sparkles, X } from "lucide-react";
+import { Check, LayoutTemplate, Search, Sparkles, X } from "lucide-react";
 import type { CatalogAssetRef } from "@/lib/architect/types";
 
 export default function ChatComponentPicker({
@@ -27,7 +27,7 @@ export default function ChatComponentPicker({
         const res = await fetch(`/api/projects/${projectId}/architect`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "catalog_search", query, limit: 18 }),
+          body: JSON.stringify({ action: "catalog_search", query, limit: 24 }),
         });
         if (res.ok && active) {
           const data = (await res.json()) as { items?: CatalogAssetRef[] };
@@ -49,14 +49,14 @@ export default function ChatComponentPicker({
     <div className="rounded-2xl border border-[#E5E7EB] bg-white shadow-lg p-3 space-y-2.5 text-xs">
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#111827]">
-          <Blocks className="w-3.5 h-3.5 text-[#0D343E]" />
-          Import Buildora Components &amp; Motion
+          <LayoutTemplate className="w-3.5 h-3.5 text-[#0D343E]" />
+          Import Motion Templates (500)
         </span>
         <button
           type="button"
           onClick={onClose}
           className="p-1 rounded-full hover:bg-[#F3F4F6] text-[#6B7280] cursor-pointer"
-          aria-label="Close component picker"
+          aria-label="Close motion templates picker"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -68,16 +68,16 @@ export default function ChatComponentPicker({
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search 200 components, 500 animations, 14 templates..."
+          placeholder="Search 500 motion templates, bld-*, or site..."
           className="w-full rounded-full border border-[#E5E7EB] bg-[#F9FAFB] pl-7 pr-3 py-1.5 text-[11px] text-[#111827] focus:outline-none focus:border-[#0D343E]"
         />
       </div>
 
       <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
         {loading ? (
-          <p className="text-[11px] text-[#9CA3AF] text-center py-3">Searching catalog...</p>
+          <p className="text-[11px] text-[#9CA3AF] text-center py-3">Searching motion templates...</p>
         ) : items.length === 0 ? (
-          <p className="text-[11px] text-[#9CA3AF] text-center py-3">No matching items.</p>
+          <p className="text-[11px] text-[#9CA3AF] text-center py-3">No matching motion templates.</p>
         ) : (
           items.map((item) => {
             const active = selectedIds.has(item.id);
@@ -94,13 +94,7 @@ export default function ChatComponentPicker({
               >
                 <div className="min-w-0">
                   <p className="text-[11px] font-semibold truncate">{item.name}</p>
-                  <p className="text-[10px] text-[#6B7280] truncate">
-                    {item.kind === "animation"
-                      ? `.${item.bldClassName}`
-                      : item.kind === "template"
-                      ? `Template · ${item.category}`
-                      : item.category}
-                  </p>
+                  <p className="text-[10px] text-[#6B7280] truncate">{item.reason}</p>
                 </div>
                 <span className="shrink-0">
                   {active ? (

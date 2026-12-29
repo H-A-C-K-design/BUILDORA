@@ -453,7 +453,7 @@ export async function POST(
           historyContext,
         });
 
-        const planMsg = `Great choice — since this is a focused one-page business site, I applied sensible defaults and skipped unnecessary setup questions. Review the plan below (including ${baseReq.selectedComponents.length} matched Buildora UI components & ${baseReq.selectedAnimations.length} animations) and click **Approve Plan** or **Start Generation** when ready!`;
+        const planMsg = `Great choice — since this is a focused one-page business site, I applied sensible defaults and skipped unnecessary setup questions. Review the plan below (including ${baseReq.selectedMotionTemplates.length} matched Buildora motion template(s)) and click **Approve & Generate** when ready!`;
 
         await db.collection("messages").add({
           conversation_id: convDoc.id,
@@ -733,7 +733,7 @@ Return strict valid JSON matching the schema.`,
         historyContext,
       });
 
-      const planMessage = `Awesome — I saved your preferences and prepared the full **Project Specification Plan** below, including **${plan.recommendedComponents.length} Buildora UI component(s)**, **${plan.recommendedAnimations.length} animation effect(s)**, and **${plan.recommendedMotionTemplates.length} motion template(s)** to import directly into your project. Review it and click **Approve Plan** or **Start Generation**!`;
+      const planMessage = `Awesome — I saved your preferences and prepared the full **Project Specification Plan** below, including **${plan.recommendedMotionTemplates.length} Buildora motion template(s)** with real \`.bld-*\` animations to import directly into your project. Review it and click **Approve & Generate**!`;
 
       await db.collection("messages").add({
         conversation_id: convDoc.id,
