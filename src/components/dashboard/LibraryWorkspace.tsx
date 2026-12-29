@@ -21,7 +21,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Sparkles,
-  Archive,
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
@@ -510,22 +509,13 @@ export default function LibraryWorkspace({
           </select>
 
           {selectedProject && (
-            <>
-              <Link
-                href={`/dashboard/projects/${selectedProject.id}/builder`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] px-3.5 py-2 text-xs font-medium text-[#111827]"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Open AI Studio
-              </Link>
-              <a
-                href={`/api/projects/${selectedProject.id}/export`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] px-3.5 py-2 text-xs font-medium text-[#111827]"
-              >
-                <Archive className="w-3.5 h-3.5" />
-                Export ZIP
-              </a>
-            </>
+            <Link
+              href={`/dashboard/projects/${selectedProject.id}/builder`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] px-3.5 py-2 text-xs font-medium text-[#111827]"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Open AI Studio
+            </Link>
           )}
 
           <button

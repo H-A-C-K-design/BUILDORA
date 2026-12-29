@@ -9,7 +9,6 @@ import {
   Copy,
   Edit3,
   Trash2,
-  Download,
   Rocket,
   FolderOpen,
   Star,
@@ -241,13 +240,6 @@ export default function MyProjectsPage() {
                 >
                   <Copy className="w-3.5 h-3.5" />
                 </button>
-                <a
-                  href={`/api/projects/${p.id}/export`}
-                  className="p-2 border border-[#141414]/20 hover:bg-[#141414] hover:text-white"
-                  title="Export ZIP"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </a>
                 <Link
                   href="/dashboard/deployments"
                   className="p-2 border border-[#141414]/20 hover:bg-[#6F0D10] hover:text-white"
