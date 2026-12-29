@@ -20,6 +20,10 @@ import {
   COMPONENT_CATEGORIES,
 } from "../src/lib/editor/component-catalog.ts";
 import {
+  ANIMATION_CATALOG,
+  ANIMATION_CATEGORIES,
+} from "../src/lib/editor/animation-catalog.ts";
+import {
   buildBaseMonacoExtraLibs,
   collectExtraPackageDeclarations,
   getMonacoLanguage,
@@ -981,6 +985,51 @@ test("200-component catalog covers 20 categories x 10 items with valid lucide ic
     await esbuild.transform(item.code, {
       loader: "tsx",
       sourcefile: item.fileName,
+    });
+  }
+});
+
+test("500-animation catalog covers 25 categories x 20 effects with valid lucide icons, code, and examples", async () => {
+  assert.equal(ANIMATION_CATALOG.length, 500);
+  assert.equal(ANIMATION_CATEGORIES.length, 26);
+
+  const ids = new Set<string>();
+  const exportNames = new Set<string>();
+  const files = new Set<string>();
+  const counts = new Map<string, number>();
+
+  for (let i = 0; i < ANIMATION_CATALOG.length; i += 1) {
+    const item = ANIMATION_CATALOG[i];
+    assert.equal(item.number, i + 1);
+    assert.equal(ids.has(item.id), false, `Duplicate id: ${item.id}`);
+    assert.equal(exportNames.has(item.exportName), false, `Duplicate exportName: ${item.exportName}`);
+    assert.equal(files.has(item.fileName), false, `Duplicate fileName: ${item.fileName}`);
+    ids.add(item.id);
+    exportNames.add(item.exportName);
+    files.add(item.fileName);
+    counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+  }
+
+  for (const cat of ANIMATION_CATEGORIES.slice(1)) {
+    assert.equal(counts.get(cat), 20, `Expected 20 items in ${cat}`);
+  }
+
+  const lucideErrors = validateLucideImports(
+    ANIMATION_CATALOG.flatMap((item) => [
+      { path: item.fileName, language: "typescript", content: item.code },
+      { path: `${item.fileName}.example.tsx`, language: "typescript", content: item.exampleCode },
+    ])
+  );
+  assert.deepEqual(lucideErrors, []);
+
+  for (const item of ANIMATION_CATALOG) {
+    await esbuild.transform(item.code, {
+      loader: "tsx",
+      sourcefile: item.fileName,
+    });
+    await esbuild.transform(item.exampleCode, {
+      loader: "tsx",
+      sourcefile: `${item.exportName}Example.tsx`,
     });
   }
 });
