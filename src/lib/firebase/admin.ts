@@ -6,6 +6,20 @@ import { isFirebaseAdminConfigured } from "@/lib/env";
 
 declare global {
   var __buildoraFirebaseAdminApp: App | undefined;
+  var __buildoraHealthCache:
+    | {
+        expiresAt: number;
+        result: {
+          configured: boolean;
+          connected: boolean;
+          quotaExceeded?: boolean;
+          projectId: string | null;
+          databaseId: string;
+          latencyMs: number | null;
+          error?: string;
+        };
+      }
+    | undefined;
 }
 
 export class FirebaseUnavailableError extends Error {
@@ -123,6 +137,7 @@ export function getAdminDb(): Firestore {
 export async function checkFirebaseHealth(): Promise<{
   configured: boolean;
   connected: boolean;
+  quotaExceeded?: boolean;
   projectId: string | null;
   databaseId: string;
   latencyMs: number | null;
@@ -138,6 +153,7 @@ export async function checkFirebaseHealth(): Promise<{
     return {
       configured: false,
       connected: false,
+      quotaExceeded: false,
       projectId,
       databaseId,
       latencyMs: null,
@@ -145,25 +161,46 @@ export async function checkFirebaseHealth(): Promise<{
     };
   }
 
+  // Cache health checks briefly so /login visits and Render probes do not drain daily read quota
+  const cached = global.__buildoraHealthCache;
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.result;
+  }
+
   const start = Date.now();
   try {
     const db = getAdminDb();
-    await db.collection("users").limit(1).get();
-    return {
+    await db.collection("users").select().limit(1).get();
+    const result = {
       configured: true,
       connected: true,
+      quotaExceeded: false,
       projectId: projectId || "(from service account)",
       databaseId,
       latencyMs: Date.now() - start,
     };
+    global.__buildoraHealthCache = { expiresAt: Date.now() + 60_000, result };
+    return result;
   } catch (err) {
-    return {
+    const msg = err instanceof Error ? err.message : "Firestore connection failed";
+    const isQuota =
+      (err as { code?: number })?.code === 8 ||
+      /RESOURCE_EXHAUSTED|Quota limit exceeded|Free daily read/i.test(msg);
+    const result = {
       configured: true,
       connected: false,
+      quotaExceeded: isQuota,
       projectId,
       databaseId,
       latencyMs: Date.now() - start,
-      error: err instanceof Error ? err.message : "Firestore connection failed",
+      error: isQuota
+        ? "Firestore free daily read quota exhausted; resets daily or upon enabling Blaze billing."
+        : msg,
     };
+    global.__buildoraHealthCache = {
+      expiresAt: Date.now() + (isQuota ? 300_000 : 15_000),
+      result,
+    };
+    return result;
   }
 }

@@ -9,10 +9,11 @@ export async function GET() {
   const env = getEnvHealth();
   const firebase = await checkFirebaseHealth();
   const aiReady = env.geminiConfigured;
-  const status =
-    firebase.connected && env.firebaseClientConfigured && aiReady
-      ? "ready"
-      : "configuration_required";
+  const status = firebase.quotaExceeded
+    ? "quota_exceeded"
+    : firebase.connected && env.firebaseClientConfigured && aiReady
+    ? "ready"
+    : "configuration_required";
 
   const user = await getCurrentUser().catch(() => null);
   if (!user) {
@@ -25,6 +26,7 @@ export async function GET() {
       firebase: {
         configured: firebase.configured,
         connected: firebase.connected,
+        quotaExceeded: Boolean(firebase.quotaExceeded),
       },
     });
   }

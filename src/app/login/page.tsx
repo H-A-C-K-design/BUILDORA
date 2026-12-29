@@ -20,13 +20,19 @@ export default function LoginPage() {
   const [recaptchaReset, setRecaptchaReset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [fbMissing, setFbMissing] = useState(false);
+  const [fbQuotaExceeded, setFbQuotaExceeded] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     fetch("/api/health")
       .then((r) => r.json())
       .then((d) => {
-        if (!d?.firebase?.connected || !d?.env?.firebaseClientConfigured) {
+        if (d?.status === "quota_exceeded" || d?.firebase?.quotaExceeded) {
+          setFbQuotaExceeded(true);
+          setFbMissing(false);
+        } else if (!d?.env?.firebaseClientConfigured || !d?.firebase?.configured) {
+          setFbMissing(true);
+        } else if (!d?.firebase?.connected) {
           setFbMissing(true);
         }
       })
@@ -123,7 +129,21 @@ export default function LoginPage() {
             </h2>
           </div>
 
-          {fbMissing && (
+          {fbQuotaExceeded && (
+            <div className="p-4 border border-amber-700 bg-amber-50 text-xs space-y-1.5">
+              <p className="font-mono-label uppercase font-semibold text-amber-900 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4" />
+                Firestore Daily Quota Reached
+              </p>
+              <p className="text-amber-900/90 leading-relaxed">
+                Your Firebase configuration is valid, but the free daily Cloud Firestore read quota
+                has been used up for today. Access resumes automatically after the daily reset or
+                immediately once Blaze billing is enabled in Firebase Console.
+              </p>
+            </div>
+          )}
+
+          {fbMissing && !fbQuotaExceeded && (
             <div className="p-4 border border-[#6F0D10] bg-[#6F0D10]/10 text-xs space-y-1.5">
               <p className="font-mono-label uppercase font-semibold text-[#6F0D10] flex items-center gap-2">
                 <AlertCircle className="w-4 h-4" />
