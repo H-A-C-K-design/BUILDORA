@@ -28,10 +28,15 @@ import {
 } from "../src/lib/architect/catalog-matcher.ts";
 import { createZipBuffer } from "../src/lib/projects/zip.ts";
 import {
+  CREDIT_PLANS,
+  CREDIT_RESET_HOURS,
   CREDIT_RESET_WINDOW_MS,
   deductCreditInWindow,
   evaluateCreditWindow,
+  formatCreditExhaustedMessage,
   formatResetCountdown,
+  getCreditPlan,
+  getPlanCredits,
   MAX_WINDOW_CREDITS,
 } from "../src/lib/credits.ts";
 import {
@@ -687,48 +692,129 @@ test("Monaco library definitions include React, ReactDOM, Lucide icons, and work
   assert.equal(getMonacoLanguage("db/schema.sql"), "sql");
 });
 
-test("Credit quota limits users to 8 credits and resets automatically after 8 hours", () => {
+test("Credit quota supports Free (8), Pro (20 · ₹300), and Studio (30 · ₹500) plans with 12-hour reset and upgrade alerts", () => {
   const t0 = Date.parse("2026-12-26T10:00:00.000Z");
 
-  // Legacy 653-credit balance immediately migrates down to 8 credits
+  assert.equal(CREDIT_RESET_HOURS, 12);
+  assert.equal(CREDIT_RESET_WINDOW_MS, 12 * 60 * 60 * 1000);
+  assert.equal(CREDIT_PLANS.length, 3);
+  assert.equal(getCreditPlan("free").maxCredits, 8);
+  assert.equal(getCreditPlan("free").priceInr, 0);
+  assert.equal(getCreditPlan("pro").maxCredits, 20);
+  assert.equal(getCreditPlan("pro").priceInr, 300);
+  assert.equal(getCreditPlan("studio").maxCredits, 30);
+  assert.equal(getCreditPlan("studio").priceInr, 500);
+
+  // Legacy 653-credit balance immediately migrates down to Free plan's 8 credits
   const migrated = evaluateCreditWindow({
     creditsRemaining: 653,
     creditsResetAt: null,
+    maxCredits: getPlanCredits("free"),
     nowMs: t0,
   });
   assert.equal(migrated.creditsRemaining, MAX_WINDOW_CREDITS);
   assert.equal(migrated.changed, true);
 
-  // First build deduction drops 8 -> 7 and starts 8-hour window
+  // First build deduction on Free drops 8 -> 7 and starts 12-hour window
   const d1 = deductCreditInWindow({
     creditsRemaining: 8,
     creditsResetAt: new Date(t0 - 60_000).toISOString(),
+    maxCredits: 8,
     cost: 1,
     nowMs: t0,
   });
   assert.equal(d1.actualDeducted, 1);
   assert.equal(d1.creditsRemaining, 7);
   assert.equal(d1.creditsResetAt, new Date(t0).toISOString());
-  assert.equal(formatResetCountdown(d1.nextResetAt, t0), "8h");
+  assert.equal(formatResetCountdown(d1.nextResetAt, t0), "12h");
 
-  // Before 8 hours pass (7h 59m), remaining credits stay locked at 0 after spending all 8
+  // Before 12 hours pass (11h 59m), remaining credits stay locked at 0 after spending all 8
   const beforeReset = evaluateCreditWindow({
     creditsRemaining: 0,
     creditsResetAt: d1.creditsResetAt,
+    maxCredits: 8,
     nowMs: t0 + CREDIT_RESET_WINDOW_MS - 60_000,
   });
   assert.equal(beforeReset.creditsRemaining, 0);
   assert.equal(beforeReset.changed, false);
 
-  // After 8 hours elapse, credits reset cleanly back to 8
+  // After 12 hours elapse, Free resets cleanly back to 8
   const afterReset = evaluateCreditWindow({
     creditsRemaining: 0,
     creditsResetAt: d1.creditsResetAt,
+    maxCredits: 8,
     nowMs: t0 + CREDIT_RESET_WINDOW_MS,
   });
   assert.equal(afterReset.creditsRemaining, 8);
   assert.equal(afterReset.nextResetAt, null);
   assert.equal(afterReset.changed, true);
+
+  // Pro plan (20 credits) is preserved and resets back to 20 after 12 hours
+  const proDeduct = deductCreditInWindow({
+    creditsRemaining: 20,
+    creditsResetAt: new Date(t0 - 60_000).toISOString(),
+    maxCredits: 20,
+    cost: 1,
+    nowMs: t0,
+  });
+  assert.equal(proDeduct.creditsRemaining, 19);
+  const proReset = evaluateCreditWindow({
+    creditsRemaining: 0,
+    creditsResetAt: proDeduct.creditsResetAt,
+    maxCredits: 20,
+    nowMs: t0 + CREDIT_RESET_WINDOW_MS,
+  });
+  assert.equal(proReset.creditsRemaining, 20);
+
+  // Studio plan (30 credits) is preserved and resets back to 30 after 12 hours
+  const studioDeduct = deductCreditInWindow({
+    creditsRemaining: 30,
+    creditsResetAt: new Date(t0 - 60_000).toISOString(),
+    maxCredits: 30,
+    cost: 1,
+    nowMs: t0,
+  });
+  assert.equal(studioDeduct.creditsRemaining, 29);
+  const studioReset = evaluateCreditWindow({
+    creditsRemaining: 0,
+    creditsResetAt: studioDeduct.creditsResetAt,
+    maxCredits: 30,
+    nowMs: t0 + CREDIT_RESET_WINDOW_MS,
+  });
+  assert.equal(studioReset.creditsRemaining, 30);
+
+  // Upgrade exhaustion messages accurately report 8/8, 20/20, and 30/30 with 12-hour reset
+  const freeMsg = formatCreditExhaustedMessage({
+    planId: "free",
+    creditsUsed: 8,
+    maxCredits: 8,
+    nextResetAt: new Date(t0 + 2 * 60 * 60 * 1000).toISOString(),
+    nowMs: t0,
+  });
+  assert.equal(freeMsg.includes("8/8"), true);
+  assert.equal(freeMsg.includes("Pro (20 credits · ₹300/month)"), true);
+  assert.equal(freeMsg.includes("Studio (30 credits · ₹500/month)"), true);
+  assert.equal(freeMsg.includes("12-hour cycle"), true);
+
+  const proMsg = formatCreditExhaustedMessage({
+    planId: "pro",
+    creditsUsed: 20,
+    maxCredits: 20,
+    nextResetAt: new Date(t0 + 3 * 60 * 60 * 1000).toISOString(),
+    nowMs: t0,
+  });
+  assert.equal(proMsg.includes("20/20"), true);
+  assert.equal(proMsg.includes("Studio (30 credits · ₹500/month)"), true);
+
+  const studioMsg = formatCreditExhaustedMessage({
+    planId: "studio",
+    creditsUsed: 30,
+    maxCredits: 30,
+    nextResetAt: new Date(t0 + 4 * 60 * 60 * 1000).toISOString(),
+    nowMs: t0,
+  });
+  assert.equal(studioMsg.includes("30/30"), true);
+  assert.equal(studioMsg.includes("Upgrade to"), false);
 });
 
 test("Rate limit headers include standard X-RateLimit-* and Retry-After plus account lockout", () => {

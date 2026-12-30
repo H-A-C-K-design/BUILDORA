@@ -11,7 +11,11 @@ import {
   Rocket,
   ShieldCheck,
 } from "lucide-react";
-import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
+import {
+  CREDIT_RESET_HOURS,
+  formatResetCountdown,
+  MAX_WINDOW_CREDITS,
+} from "@/lib/credits";
 import { CountUpMetric } from "@/components/home/RevealPrimitives";
 
 interface ProfileStats {
@@ -33,6 +37,7 @@ export default function AccountPage() {
   const [bio, setBio] = useState("");
   const [creditsRemaining, setCreditsRemaining] = useState(MAX_WINDOW_CREDITS);
   const [maxCredits, setMaxCredits] = useState(MAX_WINDOW_CREDITS);
+  const [planName, setPlanName] = useState("Free");
   const [nextCreditResetAt, setNextCreditResetAt] = useState<string | null>(null);
   const [creditsUsed, setCreditsUsed] = useState(0);
   const [usageHistory, setUsageHistory] = useState<
@@ -62,6 +67,7 @@ export default function AccountPage() {
           setBio(d.user.bio || "");
           setCreditsRemaining(d.user.creditsRemaining ?? MAX_WINDOW_CREDITS);
           setMaxCredits(d.user.maxCredits ?? MAX_WINDOW_CREDITS);
+          setPlanName(d.user.planName || "Free");
           setNextCreditResetAt(d.user.nextCreditResetAt ?? null);
           setCreditsUsed(d.user.creditsUsed ?? 0);
         }
@@ -279,18 +285,31 @@ export default function AccountPage() {
 
         <div className="lg:col-span-6 space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <div className="bg-[#0D343E] text-white p-5">
-              <p className="font-mono-label text-[10px] uppercase opacity-75">
-                Credits Remaining
-              </p>
+            <div className="bg-[#0D343E] text-white p-5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono-label text-[10px] uppercase opacity-75">
+                  Credits Remaining
+                </p>
+                <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase">
+                  {planName} Plan
+                </span>
+              </div>
               <p className="font-display text-4xl font-bold mt-1">
                 {creditsRemaining} / {maxCredits}
               </p>
-              <p className="text-[11px] opacity-80 mt-1">
+              <p className="text-[11px] opacity-80">
                 {nextCreditResetAt
                   ? `Resets to ${maxCredits} in ${formatResetCountdown(nextCreditResetAt) ?? "soon"}`
-                  : `${maxCredits} credits per 8-hour window`}
+                  : `${maxCredits} credits per ${CREDIT_RESET_HOURS}-hour window`}
               </p>
+              <Link
+                href="/dashboard/plans"
+                className="inline-block pt-1 text-[11px] font-semibold underline text-amber-300 hover:text-amber-200"
+              >
+                {creditsRemaining <= 0
+                  ? `${Math.max(0, maxCredits - creditsRemaining)}/${maxCredits} used · Upgrade plan →`
+                  : "View Plans & Upgrade →"}
+              </Link>
             </div>
             <div className="bg-[#F6F4EF] border border-[#141414]/15 p-5">
               <p className="font-mono-label text-[10px] uppercase text-[#5C5953]">Credits Used</p>

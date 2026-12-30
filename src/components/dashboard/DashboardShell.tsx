@@ -29,10 +29,19 @@ import {
   Menu,
   X,
   User,
+  CreditCard,
+  AlertTriangle,
 } from "lucide-react";
 import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/client";
 import type { SessionUser } from "@/lib/auth/session";
-import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
+import {
+  CREDIT_RESET_HOURS,
+  formatCreditExhaustedMessage,
+  formatResetCountdown,
+  getNextUpgradePlan,
+  MAX_WINDOW_CREDITS,
+  type PlanId,
+} from "@/lib/credits";
 import BuildoraLogo from "@/components/BuildoraLogo";
 import WelcomeIntroOverlay from "@/components/dashboard/WelcomeIntroOverlay";
 import { DashboardRevealProvider } from "@/components/dashboard/DashboardRevealContext";
@@ -86,6 +95,9 @@ export default function DashboardShell({
   const [liveQuota, setLiveQuota] = useState<{
     userId: string;
     creditsRemaining: number;
+    maxCredits: number;
+    planId: PlanId;
+    planName: string;
     nextCreditResetAt: string | null;
   } | null>(null);
 
@@ -93,12 +105,29 @@ export default function DashboardShell({
     liveQuota?.userId === user.id ? liveQuota.creditsRemaining : user.creditsRemaining;
   const nextCreditResetAt =
     liveQuota?.userId === user.id ? liveQuota.nextCreditResetAt : user.nextCreditResetAt;
-  const maxCredits = user.maxCredits || MAX_WINDOW_CREDITS;
+  const maxCredits =
+    liveQuota?.userId === user.id
+      ? liveQuota.maxCredits
+      : user.maxCredits || MAX_WINDOW_CREDITS;
+  const planId: PlanId =
+    liveQuota?.userId === user.id ? liveQuota.planId : user.planId || "free";
+  const planName =
+    liveQuota?.userId === user.id ? liveQuota.planName : user.planName || "Free";
   const creditsUsedInWindow = Math.max(0, maxCredits - creditsRemaining);
+  const creditsExhausted = creditsRemaining <= 0;
+  const nextUpgradePlan = getNextUpgradePlan(planId);
   const resetCountdown = formatResetCountdown(nextCreditResetAt);
   const creditsTitle = resetCountdown
-    ? `${creditsUsedInWindow}/${maxCredits} credits used (${creditsRemaining} left) · resets in ${resetCountdown}`
-    : `${creditsUsedInWindow}/${maxCredits} credits used (${creditsRemaining} left) · resets every 8 hours`;
+    ? `${planName} plan: ${creditsUsedInWindow}/${maxCredits} credits used (${creditsRemaining} left) · resets in ${resetCountdown}`
+    : `${planName} plan: ${creditsUsedInWindow}/${maxCredits} credits used (${creditsRemaining} left) · resets every ${CREDIT_RESET_HOURS} hours`;
+  const exhaustedAlertMessage = creditsExhausted
+    ? formatCreditExhaustedMessage({
+        planId,
+        creditsUsed: creditsUsedInWindow,
+        maxCredits,
+        nextResetAt: nextCreditResetAt,
+      })
+    : null;
 
   const isBuilderRoute =
     pathname.includes("/builder") || pathname === "/dashboard/editor";
@@ -149,6 +178,9 @@ export default function DashboardShell({
             setLiveQuota({
               userId: d.user.id || user.id,
               creditsRemaining: d.user.creditsRemaining,
+              maxCredits: d.user.maxCredits || user.maxCredits || MAX_WINDOW_CREDITS,
+              planId: d.user.planId || user.planId || "free",
+              planName: d.user.planName || user.planName || "Free",
               nextCreditResetAt: d.user.nextCreditResetAt ?? null,
             });
           }
@@ -160,7 +192,7 @@ export default function DashboardShell({
       window.removeEventListener("buildora:studio-fullscreen", onFullscreen);
       window.removeEventListener("buildora:credits-updated", onCreditsUpdated);
     };
-  }, [user.id]);
+  }, [user.id, user.maxCredits, user.planId, user.planName]);
 
   const handleLogout = async () => {
     if (isFirebaseClientReady()) {
@@ -194,6 +226,7 @@ export default function DashboardShell({
       icon: ShieldCheck,
       badge: openAlertsCount > 0 ? openAlertsCount : undefined,
     },
+    { label: "Plans & Upgrade", href: "/dashboard/plans", icon: CreditCard },
   ];
 
   const toolsNav = [
@@ -458,13 +491,19 @@ export default function DashboardShell({
 
               <div className="flex items-center gap-1.5">
                 <Link
-                  href="/dashboard/account"
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#111827] hover:text-white text-[#111827] py-1.5 px-2.5 text-[11px] font-medium shadow-2xs transition-colors"
+                  href="/dashboard/plans"
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-full py-1.5 px-2.5 text-[11px] font-medium shadow-2xs transition-colors ${
+                    creditsExhausted
+                      ? "bg-rose-600 text-white hover:bg-rose-700"
+                      : "bg-white hover:bg-[#111827] hover:text-white text-[#111827]"
+                  }`}
                   title={creditsTitle}
                 >
                   <Sparkles className="w-3 h-3" />
                   <span>
-                    {creditsRemaining} / {maxCredits} Credits
+                    {creditsExhausted
+                      ? `${creditsUsedInWindow}/${maxCredits} · Upgrade`
+                      : `${creditsRemaining} / ${maxCredits} Credits`}
                   </span>
                 </Link>
                 <button
@@ -633,13 +672,23 @@ export default function DashboardShell({
           {/* Credits Used */}
           <div className="flex items-center gap-2 shrink-0">
             <Link
-              href="/dashboard/account"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-1.5 text-[11px] font-medium text-[#111827] hover:bg-white transition-colors whitespace-nowrap"
+              href="/dashboard/plans"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                creditsExhausted
+                  ? "border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100"
+                  : "border-[#E5E7EB] bg-[#F9FAFB] text-[#111827] hover:bg-white"
+              }`}
               title={creditsTitle}
             >
-              <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <Coins
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  creditsExhausted ? "text-rose-600" : "text-amber-600"
+                }`}
+              />
               <span>
-                {creditsUsedInWindow} / {maxCredits} Credits Used
+                {creditsExhausted
+                  ? `${creditsUsedInWindow}/${maxCredits} · Upgrade`
+                  : `${creditsUsedInWindow} / ${maxCredits} Credits Used`}
               </span>
             </Link>
           </div>
@@ -657,6 +706,33 @@ export default function DashboardShell({
           } ${introActive ? "opacity-0" : "dashboard-reveal-main"}`}
         >
           <DashboardRevealProvider value={{ revealReady: !introActive, revealCycle }}>
+            {creditsExhausted &&
+              !studioFullscreen &&
+              pathname !== "/dashboard/plans" &&
+              exhaustedAlertMessage && (
+                <div
+                  role="alert"
+                  className="mb-4 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-rose-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+                >
+                  <div className="flex items-start gap-2.5 text-xs">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-semibold">
+                        {creditsUsedInWindow}/{maxCredits} Credits Completed ({planName} Plan)
+                      </p>
+                      <p className="text-rose-900/90 leading-relaxed">{exhaustedAlertMessage}</p>
+                    </div>
+                  </div>
+                  <Link
+                    href="/dashboard/plans"
+                    className="shrink-0 rounded-full bg-rose-700 hover:bg-rose-800 text-white px-4 py-2 text-[11px] font-semibold transition-colors text-center"
+                  >
+                    {nextUpgradePlan
+                      ? `Upgrade to ${nextUpgradePlan.name} (${nextUpgradePlan.priceLabel}/mo)`
+                      : "View Plans"}
+                  </Link>
+                </div>
+              )}
             {children}
           </DashboardRevealProvider>
         </main>

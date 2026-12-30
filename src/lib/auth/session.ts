@@ -8,7 +8,7 @@ import {
   type FirestoreProfile,
   type FirestoreUser,
 } from "@/lib/db/firestore-store";
-import { MAX_WINDOW_CREDITS } from "@/lib/credits";
+import { getCreditPlan, type PlanId } from "@/lib/credits";
 import { MAX_WINDOW_IMAGES } from "@/lib/image-quota";
 
 export const SESSION_COOKIE_NAME = "buildora_session";
@@ -23,6 +23,8 @@ export interface SessionUser {
   company: string | null;
   bio: string | null;
   preferredModel: string;
+  planId: PlanId;
+  planName: string;
   creditsRemaining: number;
   creditsUsed: number;
   creditsResetAt: string;
@@ -119,6 +121,8 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       syncUserImageQuotaWindow(uid, user),
     ]);
 
+    const plan = getCreditPlan(quota.planId);
+
     return {
       id: uid,
       email: user.email || decoded.email || "",
@@ -128,11 +132,13 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       company: profile?.company ?? null,
       bio: profile?.bio ?? null,
       preferredModel: profile?.preferred_model || "gemini-4-hydrogen",
+      planId: plan.id,
+      planName: plan.name,
       creditsRemaining: quota.creditsRemaining,
       creditsUsed: user.credits_used ?? 0,
       creditsResetAt: quota.creditsResetAt,
       nextCreditResetAt: quota.nextResetAt,
-      maxCredits: MAX_WINDOW_CREDITS,
+      maxCredits: quota.maxCredits,
       imagesRemaining: imageQuota.imagesRemaining,
       imagesUsed: user.images_used ?? 0,
       imagesResetAt: imageQuota.imagesResetAt,

@@ -4,7 +4,11 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import {
   deductCreditInWindow,
   evaluateCreditWindow,
+  getCreditPlan,
+  getPlanCredits,
   MAX_WINDOW_CREDITS,
+  normalizePlanId,
+  type PlanId,
 } from "@/lib/credits";
 import {
   consumeImagesInWindow,
@@ -30,6 +34,8 @@ export interface FirestoreUser {
   id: string;
   email: string;
   role: "user" | "admin";
+  plan_id?: PlanId;
+  plan_updated_at?: string | null;
   credits_remaining: number;
   credits_used: number;
   credits_reset_at?: string | null;
@@ -190,6 +196,19 @@ export interface FirestoreGenerationJob {
   updated_at: string;
 }
 
+export interface FirestoreUpgradeRequest {
+  id: string;
+  user_id: string;
+  email: string;
+  current_plan_id: PlanId;
+  requested_plan_id: Exclude<PlanId, "free">;
+  amount_inr: number;
+  status: "pending_payment" | "approved" | "rejected";
+  payment_reference: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export async function ensureUserDocuments(opts: {
   uid: string;
   email: string;
@@ -208,6 +227,8 @@ export async function ensureUserDocuments(opts: {
     await userRef.set({
       email: opts.email.toLowerCase(),
       role: "user",
+      plan_id: "free",
+      plan_updated_at: ts,
       credits_remaining: MAX_WINDOW_CREDITS,
       credits_used: 0,
       credits_reset_at: ts,
@@ -220,9 +241,12 @@ export async function ensureUserDocuments(opts: {
     });
   } else {
     const existing = userSnap.data() as Partial<FirestoreUser>;
+    const planId = normalizePlanId(existing.plan_id);
+    const maxCredits = getPlanCredits(planId);
     const quota = evaluateCreditWindow({
       creditsRemaining: existing.credits_remaining,
       creditsResetAt: existing.credits_reset_at ?? null,
+      maxCredits,
     });
     const imageQuota = evaluateImageQuotaWindow({
       imagesRemaining: existing.images_remaining,
@@ -231,6 +255,9 @@ export async function ensureUserDocuments(opts: {
     const updates: Record<string, unknown> = {};
     if (opts.emailVerified && !existing.email_verified) {
       updates.email_verified = true;
+    }
+    if (!existing.plan_id) {
+      updates.plan_id = planId;
     }
     if (quota.changed) {
       updates.credits_remaining = quota.creditsRemaining;
@@ -454,19 +481,29 @@ export async function syncUserCreditWindow(
   creditsRemaining: number;
   creditsResetAt: string;
   nextResetAt: string | null;
+  maxCredits: number;
+  planId: PlanId;
 }> {
+  const planId = normalizePlanId(userData.plan_id);
+  const maxCredits = getPlanCredits(planId);
   const quota = evaluateCreditWindow({
     creditsRemaining: userData.credits_remaining,
     creditsResetAt: userData.credits_reset_at ?? null,
+    maxCredits,
   });
-  if (quota.changed) {
+  if (quota.changed || !userData.plan_id) {
     const db = getAdminDb();
     await db
       .collection("users")
       .doc(userId)
       .update({
-        credits_remaining: quota.creditsRemaining,
-        credits_reset_at: quota.creditsResetAt,
+        ...(!userData.plan_id ? { plan_id: planId } : {}),
+        ...(quota.changed
+          ? {
+              credits_remaining: quota.creditsRemaining,
+              credits_reset_at: quota.creditsResetAt,
+            }
+          : {}),
         updated_at: nowIso(),
       })
       .catch(() => {});
@@ -475,6 +512,8 @@ export async function syncUserCreditWindow(
     creditsRemaining: quota.creditsRemaining,
     creditsResetAt: quota.creditsResetAt,
     nextResetAt: quota.nextResetAt,
+    maxCredits,
+    planId,
   };
 }
 
@@ -582,9 +621,11 @@ export async function recordAiUsage(opts: {
     const snap = await tx.get(userRef);
     if (!snap.exists) return 0;
     const data = snap.data() as Partial<FirestoreUser>;
+    const maxCredits = getPlanCredits(data.plan_id);
     const deduction = deductCreditInWindow({
       creditsRemaining: data.credits_remaining,
       creditsResetAt: data.credits_reset_at ?? null,
+      maxCredits,
       cost: requestedCost,
     });
     tx.update(userRef, {
@@ -864,4 +905,99 @@ export async function getLatestGenerationJob(
     .filter((j) => j.user_id === userId)
     .sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
   return items[0] ?? null;
+}
+
+export async function listUserUpgradeRequests(
+  userId: string
+): Promise<FirestoreUpgradeRequest[]> {
+  const db = getAdminDb();
+  const snap = await db
+    .collection("upgrade_requests")
+    .where("user_id", "==", userId)
+    .limit(20)
+    .get();
+  return snap.docs
+    .map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<FirestoreUpgradeRequest, "id">),
+    }))
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+}
+
+export async function createUpgradeRequest(opts: {
+  userId: string;
+  email: string;
+  currentPlanId: PlanId;
+  requestedPlanId: Exclude<PlanId, "free">;
+  paymentReference?: string | null;
+}): Promise<{ request: FirestoreUpgradeRequest; alreadyPending: boolean }> {
+  const db = getAdminDb();
+  const plan = getCreditPlan(opts.requestedPlanId);
+  const ts = nowIso();
+  const normalizedRef = opts.paymentReference?.trim() || null;
+
+  const existing = await listUserUpgradeRequests(opts.userId);
+  const pendingMatch = existing.find(
+    (r) => r.status === "pending_payment" && r.requested_plan_id === opts.requestedPlanId
+  );
+
+  if (pendingMatch) {
+    if (normalizedRef && normalizedRef !== pendingMatch.payment_reference) {
+      await db.collection("upgrade_requests").doc(pendingMatch.id).update({
+        payment_reference: normalizedRef,
+        updated_at: ts,
+      });
+      return {
+        request: { ...pendingMatch, payment_reference: normalizedRef, updated_at: ts },
+        alreadyPending: true,
+      };
+    }
+    return { request: pendingMatch, alreadyPending: true };
+  }
+
+  const docData: Omit<FirestoreUpgradeRequest, "id"> = {
+    user_id: opts.userId,
+    email: opts.email.toLowerCase(),
+    current_plan_id: opts.currentPlanId,
+    requested_plan_id: opts.requestedPlanId,
+    amount_inr: plan.priceInr,
+    status: "pending_payment",
+    payment_reference: normalizedRef,
+    created_at: ts,
+    updated_at: ts,
+  };
+  const ref = await db.collection("upgrade_requests").add(docData);
+  return { request: { id: ref.id, ...docData }, alreadyPending: false };
+}
+
+export async function switchUserPlanToFree(userId: string): Promise<{
+  creditsRemaining: number;
+  creditsResetAt: string;
+  nextResetAt: string | null;
+}> {
+  const db = getAdminDb();
+  const userRef = db.collection("users").doc(userId);
+  const freeMax = getPlanCredits("free");
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    const data = (snap.exists ? snap.data() : {}) as Partial<FirestoreUser>;
+    const evaluated = evaluateCreditWindow({
+      creditsRemaining: data.credits_remaining,
+      creditsResetAt: data.credits_reset_at ?? null,
+      maxCredits: freeMax,
+    });
+    const ts = nowIso();
+    tx.update(userRef, {
+      plan_id: "free",
+      plan_updated_at: ts,
+      credits_remaining: evaluated.creditsRemaining,
+      credits_reset_at: evaluated.creditsResetAt,
+      updated_at: ts,
+    });
+    return {
+      creditsRemaining: evaluated.creditsRemaining,
+      creditsResetAt: evaluated.creditsResetAt,
+      nextResetAt: evaluated.nextResetAt,
+    };
+  });
 }

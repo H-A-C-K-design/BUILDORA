@@ -7,7 +7,7 @@ import { orchestrateBuildWorkflow, type AgentName } from "@/lib/ai/agents";
 import { AiConfigurationError } from "@/lib/ai/client";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { redactSecretsInText } from "@/lib/security/scanner";
-import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
+import { formatCreditExhaustedMessage } from "@/lib/credits";
 import {
   formatImageQuotaExhaustedMessage,
   MAX_WINDOW_IMAGES,
@@ -61,11 +61,14 @@ export async function POST(
       return jsonError("Rate limit exceeded for AI builder requests. Please wait before retrying.", 429);
     }
     if (user.creditsRemaining <= 0) {
-      const countdown = formatResetCountdown(user.nextCreditResetAt);
+      const creditsUsed = Math.max(0, user.maxCredits - user.creditsRemaining);
       return jsonError(
-        `All ${MAX_WINDOW_CREDITS} credits used for this 8-hour window. Credits reset automatically after 8 hours${
-          countdown ? ` (in ${countdown})` : ""
-        }.`,
+        formatCreditExhaustedMessage({
+          planId: user.planId,
+          creditsUsed,
+          maxCredits: user.maxCredits,
+          nextResetAt: user.nextCreditResetAt,
+        }),
         402
       );
     }

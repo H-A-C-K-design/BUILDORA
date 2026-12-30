@@ -6,7 +6,7 @@ import { handleApiError, jsonError, jsonOk } from "@/lib/api/responses";
 import { executeProjectSecurityScan } from "@/lib/ai/agents";
 import { sanitizeDownloadFilename } from "@/lib/security/paths";
 import { checkRateLimit } from "@/lib/security/rate-limit";
-import { formatResetCountdown, MAX_WINDOW_CREDITS } from "@/lib/credits";
+import { formatCreditExhaustedMessage } from "@/lib/credits";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -137,11 +137,14 @@ export async function POST(
     const project = await getOwnedProject(projectId, user.id);
     if (!project) return jsonError("Project not found", 404);
     if (body.useAiReview && user.creditsRemaining <= 0) {
-      const countdown = formatResetCountdown(user.nextCreditResetAt);
+      const creditsUsed = Math.max(0, user.maxCredits - user.creditsRemaining);
       return jsonError(
-        `All ${MAX_WINDOW_CREDITS} credits used for AI review. Run static-only checks or wait for your 8-hour reset${
-          countdown ? ` (in ${countdown})` : ""
-        }.`,
+        `${formatCreditExhaustedMessage({
+          planId: user.planId,
+          creditsUsed,
+          maxCredits: user.maxCredits,
+          nextResetAt: user.nextCreditResetAt,
+        })} You can still run static-only checks for free.`,
         402
       );
     }

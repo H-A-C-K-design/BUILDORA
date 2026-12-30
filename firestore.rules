@@ -49,6 +49,7 @@ rules_version = '2';
 //   18. clarification_questions - Dynamic AI clarification questions & state per project/conversation
 //   19. clarification_answers - User answers and skipped markers linked to clarification questions
 //   20. generation_jobs       - Persistent generation state machine job tracking and status history
+//   21. upgrade_requests      - User subscription upgrade requests (`user_id`, `email`, `current_plan_id`, `requested_plan_id`, `amount_inr`, `status`, `payment_reference`, `created_at`, `updated_at`)
 //   *   /{document=**}        - Catch-all deny for any other collection or subcollection
 //
 // ===============================================================
@@ -153,6 +154,11 @@ service cloud.firestore {
 
     // 20. generation_jobs: Server Admin SDK only (protects generation state machine job tracking & status history)
     match /generation_jobs/{jobId} {
+      allow read, write: if false;
+    }
+
+    // 21. upgrade_requests: Server Admin SDK only (protects subscription upgrade requests, email PII, amount_inr, status, payment_reference)
+    match /upgrade_requests/{requestId} {
       allow read, write: if false;
     }
 

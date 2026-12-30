@@ -110,6 +110,10 @@ export async function GET() {
         totalRequests: usageSnap.size,
         creditsSpent,
         creditsRemaining: user.creditsRemaining,
+        maxCredits: user.maxCredits,
+        planId: user.planId,
+        planName: user.planName,
+        nextCreditResetAt: user.nextCreditResetAt,
       },
       securitySummary: {
         openCritical,

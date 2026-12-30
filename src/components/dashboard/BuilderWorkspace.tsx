@@ -617,6 +617,9 @@ export default function BuilderWorkspace({
           if (hasImages) {
             refreshImageQuota();
           }
+          if (res.status === 402) {
+            window.dispatchEvent(new Event("buildora:credits-updated"));
+          }
           throw new Error(errJson.error || `Request failed (${res.status})`);
         }
         if (hasImages) {
@@ -967,6 +970,16 @@ export default function BuilderWorkspace({
     [...messages].reverse().find((m) => m.role === "user")?.content?.trim() ||
     `Generate a complete, responsive interactive frontend application for "${projectName}" with entry file src/App.tsx.`;
 
+  const isCreditExhaustedError = Boolean(
+    streamError &&
+      /credits completed|credits used|Upgrade to Pro|Upgrade to Studio|12-hour cycle/i.test(
+        streamError
+      )
+  );
+  const isApiKeyError = Boolean(
+    streamError && /GEMINI_API_KEY|API key|Integrations|unauthorized/i.test(streamError)
+  );
+
   return (
     <div className={fullWebsiteView ? "" : "space-y-2.5"}>
       {/* Mobile Chat / Preview Switcher (< xl) */}
@@ -1153,23 +1166,41 @@ export default function BuilderWorkspace({
               )}
 
               {streamError && (
-                <div className="rounded-2xl p-3 border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-start gap-2">
+                <div
+                  role="alert"
+                  className={`rounded-2xl p-3 border text-xs flex items-start gap-2 ${
+                    isCreditExhaustedError
+                      ? "border-amber-300 bg-amber-50 text-amber-950"
+                      : "border-rose-200 bg-rose-50 text-rose-800"
+                  }`}
+                >
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div className="space-y-1.5">
-                    <p className="font-semibold">Generation Notice</p>
+                    <p className="font-semibold">
+                      {isCreditExhaustedError ? "Credits Completed · Upgrade Plan" : "Generation Notice"}
+                    </p>
                     <p>{streamError}</p>
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStreamError(null);
-                          void sendPrompt(resumePrompt);
-                        }}
-                        className="rounded-full bg-[#111827] text-white px-3 py-1 text-[10px] font-medium hover:bg-[#1F2937] cursor-pointer"
-                      >
-                        Retry Generation
-                      </button>
-                      {/GEMINI_API_KEY|API key|Integrations|credits|unauthorized/i.test(streamError) && (
+                      {isCreditExhaustedError ? (
+                        <Link
+                          href="/dashboard/plans"
+                          className="rounded-full bg-[#111827] text-white px-3.5 py-1 text-[10px] font-semibold hover:bg-[#1F2937]"
+                        >
+                          View Plans &amp; Upgrade
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStreamError(null);
+                            void sendPrompt(resumePrompt);
+                          }}
+                          className="rounded-full bg-[#111827] text-white px-3 py-1 text-[10px] font-medium hover:bg-[#1F2937] cursor-pointer"
+                        >
+                          Retry Generation
+                        </button>
+                      )}
+                      {isApiKeyError && (
                         <Link
                           href="/dashboard/integrations"
                           className="underline font-medium text-[11px]"
