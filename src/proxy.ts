@@ -31,7 +31,7 @@ function buildContentSecurityPolicy(nonce: string, includeUpgradeInsecure: boole
     "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.googleapis.com https://*.google.com https://*.google-analytics.com https://*.analytics.google.com https://api.github.com https://cdn.jsdelivr.net",
     "worker-src 'self' blob: https://cdn.jsdelivr.net",
     "media-src 'self' blob: data:",
-    "frame-src 'self' https://www.google.com https://recaptcha.google.com https://*.firebaseapp.com https://accounts.google.com https://github.com http://localhost:* http://127.0.0.1:*",
+    "frame-src 'self' https://www.google.com https://*.firebaseapp.com https://accounts.google.com https://github.com http://localhost:* http://127.0.0.1:*",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

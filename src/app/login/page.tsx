@@ -9,15 +9,12 @@ import { getFirebaseClientAuth, isFirebaseClientReady } from "@/lib/firebase/cli
 import { FourPointStar, Reveal } from "@/components/home/RevealPrimitives";
 import BuildoraLogo from "@/components/BuildoraLogo";
 import OAuthButtons from "@/components/auth/OAuthButtons";
-import RecaptchaCheckbox from "@/components/auth/RecaptchaCheckbox";
 import { markWelcomeIntroPending } from "@/components/dashboard/WelcomeIntroOverlay";
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null);
-  const [recaptchaReset, setRecaptchaReset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [fbMissing, setFbMissing] = useState(false);
   const [fbQuotaExceeded, setFbQuotaExceeded] = useState(false);
@@ -41,10 +38,6 @@ export default function LoginPage() {
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!recaptchaToken) {
-      setError("Please complete the reCAPTCHA verification checkbox.");
-      return;
-    }
     setError(null);
     setLoading(true);
     try {
@@ -59,7 +52,7 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken, recaptchaToken }),
+        body: JSON.stringify({ idToken }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -69,7 +62,6 @@ export default function LoginPage() {
       router.push("/dashboard");
       router.refresh();
     } catch (err) {
-      setRecaptchaReset((n) => n + 1);
       setError(err instanceof Error ? err.message : "Failed to sign in.");
     } finally {
       setLoading(false);
@@ -207,14 +199,9 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <RecaptchaCheckbox
-              onVerify={setRecaptchaToken}
-              resetSignal={recaptchaReset}
-            />
-
             <button
               type="submit"
-              disabled={loading || !recaptchaToken}
+              disabled={loading}
               className="w-full bg-[#6F0D10] hover:bg-[#891115] disabled:opacity-50 text-[#EFECE6] py-3.5 px-6 font-mono-label text-xs tracking-[0.18em] uppercase flex items-center justify-between transition-colors cursor-pointer"
             >
               <span>{loading ? "VERIFYING FIREBASE..." : "ENTER STUDIO"}</span>
@@ -225,8 +212,6 @@ export default function LoginPage() {
           <OAuthButtons
             mode="signin"
             loading={loading}
-            recaptchaToken={recaptchaToken}
-            requireRecaptcha
             onStart={() => {
               setError(null);
               setLoading(true);
@@ -237,7 +222,6 @@ export default function LoginPage() {
               router.refresh();
             }}
             onError={(msg) => {
-              setRecaptchaReset((n) => n + 1);
               setError(msg);
             }}
             onFinally={() => setLoading(false)}

@@ -15,14 +15,12 @@ import {
   rateLimitHeaders,
   recordFailedLoginAttempt,
 } from "@/lib/security/rate-limit";
-import { verifyRecaptchaToken } from "@/lib/security/recaptcha";
 
 const loginSchema = z
   .object({
     idToken: z.string().trim().min(1, "Valid Firebase ID token is required").max(8192).optional(),
     email: z.string().trim().email().toLowerCase().optional(),
     password: z.string().min(1).max(128).optional(),
-    recaptchaToken: z.string().trim().max(4096).optional(),
   })
   .strict();
 
@@ -44,15 +42,6 @@ export async function POST(req: Request) {
 
   try {
     const body = loginSchema.parse(await req.json());
-    const rc = await verifyRecaptchaToken(body.recaptchaToken, getClientIp(req));
-    if (!rc.ok) {
-      return jsonError(
-        rc.reason || "reCAPTCHA verification failed.",
-        400,
-        undefined,
-        rlHeaders
-      );
-    }
 
     let idToken = body.idToken;
     if (!idToken && body.email && body.password) {
