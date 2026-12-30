@@ -25,6 +25,7 @@ export interface SessionUser {
   preferredModel: string;
   planId: PlanId;
   planName: string;
+  planExpiresAt: string | null;
   creditsRemaining: number;
   creditsUsed: number;
   creditsResetAt: string;
@@ -134,6 +135,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       preferredModel: profile?.preferred_model || "gemini-4-hydrogen",
       planId: plan.id,
       planName: plan.name,
+      planExpiresAt: quota.planExpiresAt,
       creditsRemaining: quota.creditsRemaining,
       creditsUsed: user.credits_used ?? 0,
       creditsResetAt: quota.creditsResetAt,

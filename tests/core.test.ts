@@ -40,6 +40,15 @@ import {
   MAX_WINDOW_CREDITS,
 } from "../src/lib/credits.ts";
 import {
+  buildPlanUpiQr,
+  generateUpiOrderId,
+  getPlanAmountInPaise,
+  getUpiGatewayConfig,
+  hashTransactionKey,
+  isValidUtr,
+  normalizeUtr,
+} from "../src/lib/payments/upi.ts";
+import {
   COMPONENT_CATALOG,
   COMPONENT_CATEGORIES,
 } from "../src/lib/editor/component-catalog.ts";
@@ -815,6 +824,53 @@ test("Credit quota supports Free (8), Pro (20 · ₹300), and Studio (30 · ₹5
   });
   assert.equal(studioMsg.includes("30/30"), true);
   assert.equal(studioMsg.includes("Upgrade to"), false);
+});
+
+test("UPIPay payment gateway validates UTRs, computes exact paise, detects modes, and generates QR + deep links", async () => {
+  assert.deepEqual(getPlanAmountInPaise("pro"), { amountInr: 300, amountPaise: 30000 });
+  assert.deepEqual(getPlanAmountInPaise("studio"), { amountInr: 500, amountPaise: 50000 });
+
+  assert.equal(normalizeUtr(" 4365 1234 5678 "), "436512345678");
+  assert.equal(isValidUtr("436512345678"), true);
+  assert.equal(isValidUtr("AB12CD34EF56"), true);
+  assert.equal(isValidUtr("short123"), false);
+  assert.equal(isValidUtr("bad-utr-with-symbols!"), false);
+
+  const h1 = hashTransactionKey("upi-qr", "4365 1234 5678");
+  const h2 = hashTransactionKey("UPI-QR", "436512345678");
+  assert.equal(h1, h2);
+  assert.equal(h1.length, 64);
+
+  const orderId = generateUpiOrderId("pro");
+  assert.match(orderId, /^bld_pro_[a-f0-9]{16}$/);
+
+  assert.equal(getUpiGatewayConfig({}).mode, "unconfigured");
+  assert.equal(
+    getUpiGatewayConfig({ UPI_PAYEE_VPA: "demo@ptyes", UPI_PAYEE_NAME: "Demo Store" }).mode,
+    "qr_manual"
+  );
+  const pspCfg = getUpiGatewayConfig({
+    PHONEPE_CLIENT_ID: "cid",
+    PHONEPE_CLIENT_SECRET: "csec",
+    UPI_ENV: "production",
+  });
+  assert.equal(pspCfg.mode, "psp_auto");
+  assert.equal(pspCfg.provider, "phonepe-v2");
+  assert.equal(pspCfg.environment, "production");
+
+  const qr = await buildPlanUpiQr({
+    planId: "pro",
+    orderId,
+    vpa: "demo@ptyes",
+    name: "Demo Store",
+  });
+  assert.equal(qr.amountInr, 300);
+  assert.equal(qr.amountPaise, 30000);
+  assert.equal(qr.qrImage.startsWith("data:image/png;base64,"), true);
+  assert.equal(qr.upiUri.includes("am=300.00"), true);
+  assert.equal(qr.intentLinks.phonepe.startsWith("phonepe://pay?"), true);
+  assert.equal(qr.intentLinks.gpayApp?.startsWith("gpay://upi/pay?"), true);
+  assert.equal(qr.intentLinks.paytm.startsWith("paytmmp://pay?"), true);
 });
 
 test("Rate limit headers include standard X-RateLimit-* and Retry-After plus account lockout", () => {

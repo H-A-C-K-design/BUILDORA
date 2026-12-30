@@ -36,6 +36,7 @@ export interface FirestoreUser {
   role: "user" | "admin";
   plan_id?: PlanId;
   plan_updated_at?: string | null;
+  plan_expires_at?: string | null;
   credits_remaining: number;
   credits_used: number;
   credits_reset_at?: string | null;
@@ -207,6 +208,35 @@ export interface FirestoreUpgradeRequest {
   payment_reference: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface FirestorePaymentOrder {
+  id: string;
+  order_id: string;
+  user_id: string;
+  email: string;
+  plan_id: Exclude<PlanId, "free">;
+  amount_inr: number;
+  amount_paise: number;
+  provider: "phonepe-v2" | "phonepe" | "paytm" | "upi-qr";
+  verification_mode: "psp_auto" | "manual_admin";
+  status:
+    | "awaiting_payment"
+    | "pending_verification"
+    | "verified"
+    | "failed"
+    | "rejected"
+    | "expired";
+  utr: string | null;
+  provider_transaction_id: string | null;
+  payment_url: string | null;
+  upi_uri: string | null;
+  rejection_reason: string | null;
+  verified_by: string | null;
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
 }
 
 export async function ensureUserDocuments(opts: {
@@ -483,21 +513,34 @@ export async function syncUserCreditWindow(
   nextResetAt: string | null;
   maxCredits: number;
   planId: PlanId;
+  planExpiresAt: string | null;
 }> {
-  const planId = normalizePlanId(userData.plan_id);
+  let planId = normalizePlanId(userData.plan_id);
+  let planExpiresAt = userData.plan_expires_at ?? null;
+  const expiredPaidPlan =
+    planId !== "free" &&
+    planExpiresAt !== null &&
+    Number.isFinite(Date.parse(planExpiresAt)) &&
+    Date.parse(planExpiresAt) <= Date.now();
+  if (expiredPaidPlan) {
+    planId = "free";
+    planExpiresAt = null;
+  }
+
   const maxCredits = getPlanCredits(planId);
   const quota = evaluateCreditWindow({
     creditsRemaining: userData.credits_remaining,
     creditsResetAt: userData.credits_reset_at ?? null,
     maxCredits,
   });
-  if (quota.changed || !userData.plan_id) {
+  if (quota.changed || !userData.plan_id || expiredPaidPlan) {
     const db = getAdminDb();
     await db
       .collection("users")
       .doc(userId)
       .update({
-        ...(!userData.plan_id ? { plan_id: planId } : {}),
+        ...(!userData.plan_id || expiredPaidPlan ? { plan_id: planId } : {}),
+        ...(expiredPaidPlan ? { plan_expires_at: null, plan_updated_at: nowIso() } : {}),
         ...(quota.changed
           ? {
               credits_remaining: quota.creditsRemaining,
@@ -514,6 +557,7 @@ export async function syncUserCreditWindow(
     nextResetAt: quota.nextResetAt,
     maxCredits,
     planId,
+    planExpiresAt,
   };
 }
 
@@ -990,6 +1034,7 @@ export async function switchUserPlanToFree(userId: string): Promise<{
     tx.update(userRef, {
       plan_id: "free",
       plan_updated_at: ts,
+      plan_expires_at: null,
       credits_remaining: evaluated.creditsRemaining,
       credits_reset_at: evaluated.creditsResetAt,
       updated_at: ts,
@@ -998,6 +1043,388 @@ export async function switchUserPlanToFree(userId: string): Promise<{
       creditsRemaining: evaluated.creditsRemaining,
       creditsResetAt: evaluated.creditsResetAt,
       nextResetAt: evaluated.nextResetAt,
+    };
+  });
+}
+
+const PAID_PLAN_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const ORDER_EXPIRY_MS = 60 * 60 * 1000; // 60 minutes
+
+export async function createPaymentOrder(opts: {
+  orderId: string;
+  userId: string;
+  email: string;
+  planId: Exclude<PlanId, "free">;
+  amountInr: number;
+  amountPaise: number;
+  provider: FirestorePaymentOrder["provider"];
+  verificationMode: FirestorePaymentOrder["verification_mode"];
+  paymentUrl?: string | null;
+  upiUri?: string | null;
+}): Promise<FirestorePaymentOrder> {
+  const db = getAdminDb();
+  const ts = nowIso();
+  const expiresAt = new Date(Date.now() + ORDER_EXPIRY_MS).toISOString();
+  const docData: Omit<FirestorePaymentOrder, "id"> = {
+    order_id: opts.orderId,
+    user_id: opts.userId,
+    email: opts.email.toLowerCase(),
+    plan_id: opts.planId,
+    amount_inr: opts.amountInr,
+    amount_paise: opts.amountPaise,
+    provider: opts.provider,
+    verification_mode: opts.verificationMode,
+    status: "awaiting_payment",
+    utr: null,
+    provider_transaction_id: null,
+    payment_url: opts.paymentUrl ?? null,
+    upi_uri: opts.upiUri ?? null,
+    rejection_reason: null,
+    verified_by: null,
+    verified_at: null,
+    created_at: ts,
+    updated_at: ts,
+    expires_at: expiresAt,
+  };
+  await db.collection("payment_orders").doc(opts.orderId).set(docData);
+  return { id: opts.orderId, ...docData };
+}
+
+export async function getPaymentOrder(
+  orderId: string
+): Promise<FirestorePaymentOrder | null> {
+  const db = getAdminDb();
+  const snap = await db.collection("payment_orders").doc(orderId).get();
+  if (!snap.exists) return null;
+  return {
+    id: snap.id,
+    ...(snap.data() as Omit<FirestorePaymentOrder, "id">),
+  };
+}
+
+export async function listUserPaymentOrders(
+  userId: string
+): Promise<FirestorePaymentOrder[]> {
+  const db = getAdminDb();
+  const snap = await db
+    .collection("payment_orders")
+    .where("user_id", "==", userId)
+    .limit(30)
+    .get();
+  return snap.docs
+    .map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<FirestorePaymentOrder, "id">),
+    }))
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+}
+
+export async function listPaymentOrdersForAdmin(
+  limitCount = 60
+): Promise<FirestorePaymentOrder[]> {
+  const db = getAdminDb();
+  const snap = await db.collection("payment_orders").limit(limitCount).get();
+  return snap.docs
+    .map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<FirestorePaymentOrder, "id">),
+    }))
+    .sort((a, b) => {
+      const rank = (s: FirestorePaymentOrder["status"]) =>
+        s === "pending_verification" ? 0 : s === "awaiting_payment" ? 1 : 2;
+      const diff = rank(a.status) - rank(b.status);
+      if (diff !== 0) return diff;
+      return (b.updated_at || b.created_at || "").localeCompare(
+        a.updated_at || a.created_at || ""
+      );
+    });
+}
+
+export async function submitPaymentOrderUtr(opts: {
+  orderId: string;
+  userId: string;
+  utr: string;
+}): Promise<
+  | { ok: true; order: FirestorePaymentOrder }
+  | { ok: false; status: number; error: string }
+> {
+  const db = getAdminDb();
+  const normalized = opts.utr.replace(/\s+/g, "").toUpperCase();
+  const utrHash = crypto
+    .createHash("sha256")
+    .update(`upi-qr:${normalized}`)
+    .digest("hex");
+
+  const [orderSnap, lockSnap, dupSnap] = await Promise.all([
+    db.collection("payment_orders").doc(opts.orderId).get(),
+    db.collection("processed_transactions").doc(utrHash).get(),
+    db
+      .collection("payment_orders")
+      .where("utr", "==", normalized)
+      .limit(5)
+      .get(),
+  ]);
+
+  if (!orderSnap.exists) {
+    return { ok: false, status: 404, error: "Payment order not found." };
+  }
+  const order = {
+    id: orderSnap.id,
+    ...(orderSnap.data() as Omit<FirestorePaymentOrder, "id">),
+  };
+  if (order.user_id !== opts.userId) {
+    return { ok: false, status: 404, error: "Payment order not found." };
+  }
+  if (order.status === "verified") {
+    return { ok: false, status: 400, error: "This order is already verified." };
+  }
+  if (order.status === "rejected" || order.status === "expired") {
+    return {
+      ok: false,
+      status: 400,
+      error: `This order is ${order.status}. Please create a new payment order.`,
+    };
+  }
+  if (Date.parse(order.expires_at) <= Date.now()) {
+    await db
+      .collection("payment_orders")
+      .doc(opts.orderId)
+      .update({ status: "expired", updated_at: nowIso() })
+      .catch(() => {});
+    return {
+      ok: false,
+      status: 400,
+      error: "Payment order expired. Please start a new payment.",
+    };
+  }
+  if (lockSnap.exists) {
+    return {
+      ok: false,
+      status: 409,
+      error: "This UTR / transaction reference has already been used.",
+    };
+  }
+  const usedByOther = dupSnap.docs.some((d) => {
+    if (d.id === opts.orderId) return false;
+    const status = (d.data() as { status?: string }).status;
+    return status === "pending_verification" || status === "verified";
+  });
+  if (usedByOther) {
+    return {
+      ok: false,
+      status: 409,
+      error: "This UTR / transaction reference is already submitted on another order.",
+    };
+  }
+
+  const ts = nowIso();
+  await db.collection("payment_orders").doc(opts.orderId).update({
+    utr: normalized,
+    status: "pending_verification",
+    updated_at: ts,
+  });
+
+  return {
+    ok: true,
+    order: {
+      ...order,
+      utr: normalized,
+      status: "pending_verification",
+      updated_at: ts,
+    },
+  };
+}
+
+export async function markPaymentOrderFailed(opts: {
+  orderId: string;
+  reason?: string | null;
+}) {
+  const db = getAdminDb();
+  const snap = await db.collection("payment_orders").doc(opts.orderId).get();
+  if (!snap.exists) return;
+  const cur = snap.data() as Partial<FirestorePaymentOrder>;
+  if (cur.status === "verified") return;
+  await db
+    .collection("payment_orders")
+    .doc(opts.orderId)
+    .update({
+      status: "failed",
+      rejection_reason: opts.reason ?? "Payment failed at UPI provider.",
+      updated_at: nowIso(),
+    })
+    .catch(() => {});
+}
+
+export async function rejectPaymentOrder(opts: {
+  orderId: string;
+  adminEmail: string;
+  reason?: string | null;
+}): Promise<
+  | { ok: true; order: FirestorePaymentOrder }
+  | { ok: false; status: number; error: string }
+> {
+  const db = getAdminDb();
+  const orderRef = db.collection("payment_orders").doc(opts.orderId);
+  const snap = await orderRef.get();
+  if (!snap.exists) {
+    return { ok: false, status: 404, error: "Payment order not found." };
+  }
+  const order = {
+    id: snap.id,
+    ...(snap.data() as Omit<FirestorePaymentOrder, "id">),
+  };
+  if (order.status === "verified") {
+    return {
+      ok: false,
+      status: 400,
+      error: "Cannot reject an already verified payment order.",
+    };
+  }
+  const ts = nowIso();
+  const reason = opts.reason?.trim() || "Payment could not be verified in bank/UPI statement.";
+  await orderRef.update({
+    status: "rejected",
+    rejection_reason: reason,
+    verified_by: opts.adminEmail,
+    verified_at: ts,
+    updated_at: ts,
+  });
+  return {
+    ok: true,
+    order: {
+      ...order,
+      status: "rejected",
+      rejection_reason: reason,
+      verified_by: opts.adminEmail,
+      verified_at: ts,
+      updated_at: ts,
+    },
+  };
+}
+
+export async function activatePlanFromVerifiedOrder(opts: {
+  orderId: string;
+  provider: FirestorePaymentOrder["provider"];
+  transactionRef: string;
+  amountPaise: number;
+  verifiedBy: string;
+}): Promise<
+  | { ok: true; alreadyVerified: boolean; order: FirestorePaymentOrder; planExpiresAt: string | null }
+  | { ok: false; status: number; error: string }
+> {
+  const db = getAdminDb();
+  const orderRef = db.collection("payment_orders").doc(opts.orderId);
+  const normalizedRef = opts.transactionRef.replace(/\s+/g, "").toUpperCase();
+  if (!normalizedRef) {
+    return { ok: false, status: 400, error: "Missing transaction reference for verification." };
+  }
+
+  const lockId = crypto
+    .createHash("sha256")
+    .update(`${opts.provider.toLowerCase()}:${normalizedRef}`)
+    .digest("hex");
+  const lockRef = db.collection("processed_transactions").doc(lockId);
+
+  return db.runTransaction(async (tx) => {
+    const [orderSnap, lockSnap] = await Promise.all([
+      tx.get(orderRef),
+      tx.get(lockRef),
+    ]);
+
+    if (!orderSnap.exists) {
+      return { ok: false, status: 404, error: "Payment order not found." };
+    }
+
+    const order = {
+      id: orderSnap.id,
+      ...(orderSnap.data() as Omit<FirestorePaymentOrder, "id">),
+    };
+
+    if (order.status === "verified") {
+      return {
+        ok: true,
+        alreadyVerified: true,
+        order,
+        planExpiresAt: null,
+      };
+    }
+
+    if (order.status === "rejected" || order.status === "expired") {
+      return {
+        ok: false,
+        status: 400,
+        error: `Cannot verify an order in status "${order.status}".`,
+      };
+    }
+
+    if (opts.amountPaise !== order.amount_paise) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Amount mismatch: expected ${order.amount_paise} paise, got ${opts.amountPaise} paise.`,
+      };
+    }
+
+    if (lockSnap.exists) {
+      const existingLock = lockSnap.data() as { order_id?: string };
+      if (existingLock.order_id !== order.order_id) {
+        return {
+          ok: false,
+          status: 409,
+          error: "Replay detected: this transaction reference was already used for another order.",
+        };
+      }
+    }
+
+    const userRef = db.collection("users").doc(order.user_id);
+    const userSnap = await tx.get(userRef);
+    if (!userSnap.exists) {
+      return { ok: false, status: 404, error: "User account not found." };
+    }
+
+    const ts = nowIso();
+    const expiresAt = new Date(Date.now() + PAID_PLAN_DURATION_MS).toISOString();
+    const plan = getCreditPlan(order.plan_id);
+
+    tx.set(lockRef, {
+      provider: opts.provider,
+      order_id: order.order_id,
+      user_id: order.user_id,
+      amount_paise: opts.amountPaise,
+      created_at: ts,
+    });
+
+    tx.update(orderRef, {
+      status: "verified",
+      provider_transaction_id: normalizedRef,
+      verified_by: opts.verifiedBy,
+      verified_at: ts,
+      rejection_reason: null,
+      updated_at: ts,
+    });
+
+    tx.update(userRef, {
+      plan_id: plan.id,
+      plan_updated_at: ts,
+      plan_expires_at: expiresAt,
+      credits_remaining: plan.maxCredits,
+      credits_reset_at: ts,
+      updated_at: ts,
+    });
+
+    return {
+      ok: true,
+      alreadyVerified: false,
+      order: {
+        ...order,
+        status: "verified",
+        provider_transaction_id: normalizedRef,
+        verified_by: opts.verifiedBy,
+        verified_at: ts,
+        rejection_reason: null,
+        updated_at: ts,
+      },
+      planExpiresAt: expiresAt,
     };
   });
 }

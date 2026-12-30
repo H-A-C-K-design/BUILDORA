@@ -50,6 +50,8 @@ rules_version = '2';
 //   19. clarification_answers - User answers and skipped markers linked to clarification questions
 //   20. generation_jobs       - Persistent generation state machine job tracking and status history
 //   21. upgrade_requests      - User subscription upgrade requests (`user_id`, `email`, `current_plan_id`, `requested_plan_id`, `amount_inr`, `status`, `payment_reference`, `created_at`, `updated_at`)
+//   22. payment_orders        - Server-side UPI payment sessions (`order_id`, `user_id`, `email`, `plan_id`, `amount_inr`, `amount_paise`, `provider`, `verification_mode`, `status`, `utr`, `provider_transaction_id`, `upi_uri`, `verified_by`, `verified_at`, `created_at`, `updated_at`, `expires_at`)
+//   23. processed_transactions - Replay-protection / idempotency lock collection keyed by SHA-256 hash of transaction ID or UTR (`provider`, `order_id`, `user_id`, `amount_paise`, `created_at`)
 //   *   /{document=**}        - Catch-all deny for any other collection or subcollection
 //
 // ===============================================================
@@ -159,6 +161,16 @@ service cloud.firestore {
 
     // 21. upgrade_requests: Server Admin SDK only (protects subscription upgrade requests, email PII, amount_inr, status, payment_reference)
     match /upgrade_requests/{requestId} {
+      allow read, write: if false;
+    }
+
+    // 22. payment_orders: Server Admin SDK only (protects server-side UPI payment sessions, email PII, amounts, status, utr, provider_transaction_id, upi_uri, verification audit fields)
+    match /payment_orders/{orderId} {
+      allow read, write: if false;
+    }
+
+    // 23. processed_transactions: Server Admin SDK only (protects SHA-256 keyed replay-protection / idempotency lock records for payment references and UTRs)
+    match /processed_transactions/{txHash} {
       allow read, write: if false;
     }
 
