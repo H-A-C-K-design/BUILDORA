@@ -797,6 +797,59 @@ export async function updateGenerationJob(
     .catch(() => {});
 }
 
+const layoutSummaryCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    projects: Array<{
+      id: string;
+      name: string;
+      status: string;
+      framework: string;
+      fileCount: number;
+    }>;
+    openAlertsCount: number;
+  }
+>();
+
+export async function getDashboardLayoutSummary(userId: string) {
+  const cached = layoutSummaryCache.get(userId);
+  if (cached && Date.now() < cached.expiresAt) {
+    return { projects: cached.projects, openAlertsCount: cached.openAlertsCount };
+  }
+  const db = getAdminDb();
+  const [projects, findingsSnap] = await Promise.all([
+    listUserProjects(userId),
+    db
+      .collection("security_findings")
+      .where("user_id", "==", userId)
+      .select("status", "severity")
+      .limit(200)
+      .get(),
+  ]);
+
+  const openAlertsCount = findingsSnap.docs.filter((d) => {
+    const f = d.data() as { status?: string; severity?: string };
+    return f.status === "open" && (f.severity === "critical" || f.severity === "high");
+  }).length;
+
+  const projectsSummary = projects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    status: p.status,
+    framework: p.framework,
+    fileCount: p.file_count ?? 0,
+  }));
+
+  layoutSummaryCache.set(userId, {
+    expiresAt: Date.now() + 60_000,
+    projects: projectsSummary,
+    openAlertsCount,
+  });
+
+  return { projects: projectsSummary, openAlertsCount };
+}
+
 export async function getLatestGenerationJob(
   projectId: string,
   userId: string

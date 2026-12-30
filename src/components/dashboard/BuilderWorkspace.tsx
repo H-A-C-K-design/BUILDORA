@@ -561,11 +561,8 @@ export default function BuilderWorkspace({
         } else if (eventName === "agent.status" || eventName === "token" || eventName === "model.switched") {
           // Keep chat telemetry minimal — show only "thinking ..." while streaming.
         } else if (eventName === "file.updated") {
-          const updatedPath = String(payload.path ?? "");
-          await loadFiles(updatedPath);
-          if (/\.(tsx|jsx|ts|js|html)$/i.test(updatedPath)) {
-            void loadDiagnostics();
-          }
+          // Defer full workspace file + diagnostics reload until stream completion to avoid
+          // re-reading every project_files document on each emitted file.
         } else if (eventName === "error") {
           receivedTerminalEvent = true;
           setStreamError(String(payload.message ?? "AI streaming error"));

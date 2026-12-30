@@ -2,8 +2,8 @@ import React from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/session";
-import { checkFirebaseHealth, getAdminDb } from "@/lib/firebase/admin";
-import { listUserProjects } from "@/lib/db/firestore-store";
+import { checkFirebaseHealth } from "@/lib/firebase/admin";
+import { getDashboardLayoutSummary } from "@/lib/db/firestore-store";
 import { getEnvHealth } from "@/lib/env";
 import BuildoraLogo from "@/components/BuildoraLogo";
 import DashboardShell from "@/components/dashboard/DashboardShell";
@@ -19,6 +19,37 @@ export default async function DashboardLayout({
   const env = getEnvHealth();
 
   if (!fbHealth.connected || !env.firebaseClientConfigured) {
+    if (fbHealth.quotaExceeded) {
+      return (
+        <div className="min-h-screen bg-[#EFECE6] text-[#141414] flex items-center justify-center p-6">
+          <div className="max-w-lg w-full border border-amber-700 bg-amber-50 p-8 space-y-4">
+            <h1 className="font-display text-2xl font-bold uppercase text-amber-900">
+              Firestore Daily Read Quota Reached
+            </h1>
+            <p className="text-sm text-amber-900/90 leading-relaxed">
+              Your Firebase configuration is valid, but Cloud Firestore&apos;s free daily read
+              limit has been exhausted for today. Access resumes automatically after the daily
+              reset (~1:30 PM IST / midnight PT) or immediately when Blaze billing is enabled in
+              Firebase Console.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-2">
+              <Link
+                href="/api/health"
+                className="px-4 py-2 border border-amber-800/30 font-mono-label text-xs uppercase tracking-[0.14em] text-amber-900 hover:bg-amber-900 hover:text-white transition-colors"
+              >
+                Check Status
+              </Link>
+              <Link
+                href="/"
+                className="px-4 py-2 bg-[#111827] text-white font-mono-label text-xs uppercase tracking-[0.14em]"
+              >
+                Homepage
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-[#EFECE6] text-[#141414] flex items-center justify-center p-6">
         <div className="max-w-2xl w-full border border-[#141414]/20 bg-[#F6F4EF] p-8 md:p-10 space-y-6">
@@ -106,27 +137,55 @@ export default async function DashboardLayout({
     redirect("/login");
   }
 
-  const db = getAdminDb();
-  const [projects, findingsSnap] = await Promise.all([
-    listUserProjects(user.id),
-    db.collection("security_findings").where("user_id", "==", user.id).get(),
-  ]);
+  let projectsSummary: Array<{
+    id: string;
+    name: string;
+    status: string;
+    framework: string;
+    fileCount: number;
+  }>;
+  let openAlertsCount = 0;
 
-  const openAlertsCount = findingsSnap.docs.filter((d) => {
-    const f = d.data() as { status?: string; severity?: string };
-    return f.status === "open" && (f.severity === "critical" || f.severity === "high");
-  }).length;
+  try {
+    const summary = await getDashboardLayoutSummary(user.id);
+    projectsSummary = summary.projects;
+    openAlertsCount = summary.openAlertsCount;
+  } catch {
+    return (
+      <div className="min-h-screen bg-[#EFECE6] text-[#141414] flex items-center justify-center p-6">
+        <div className="max-w-lg w-full border border-amber-700 bg-amber-50 p-8 space-y-4">
+          <h1 className="font-display text-2xl font-bold uppercase text-amber-900">
+            Firestore Daily Read Quota Reached
+          </h1>
+          <p className="text-sm text-amber-900/90 leading-relaxed">
+            Your Firebase configuration is valid, but Cloud Firestore&apos;s free daily read
+            limit has been exhausted for today. Access resumes automatically after the daily
+            reset (~1:30 PM IST / midnight PT) or immediately when Blaze billing is enabled in
+            Firebase Console.
+          </p>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Link
+              href="/api/health"
+              className="px-4 py-2 border border-amber-800/30 font-mono-label text-xs uppercase tracking-[0.14em] text-amber-900 hover:bg-amber-900 hover:text-white transition-colors"
+            >
+              Check Status
+            </Link>
+            <Link
+              href="/"
+              className="px-4 py-2 bg-[#111827] text-white font-mono-label text-xs uppercase tracking-[0.14em]"
+            >
+              Homepage
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <DashboardShell
       user={user}
-      projects={projects.map((p) => ({
-        id: p.id,
-        name: p.name,
-        status: p.status,
-        framework: p.framework,
-        fileCount: p.file_count ?? 0,
-      }))}
+      projects={projectsSummary}
       openAlertsCount={openAlertsCount}
     >
       {children}

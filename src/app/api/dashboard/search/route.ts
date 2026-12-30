@@ -5,6 +5,16 @@ import { handleApiError, jsonOk } from "@/lib/api/responses";
 
 export const dynamic = "force-dynamic";
 
+const searchCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    projects: Array<{ id: string; name: string; description: string; application_type: string; framework: string }>;
+    files: Array<{ id: string; project_id: string; project_name: string; path: string; language: string }>;
+    findings: Array<{ id: string; project_id: string; title: string; severity: string; file_path: string }>;
+  }
+>();
+
 export async function GET(req: Request) {
   try {
     const user = await requireAuthenticatedUser();
@@ -14,16 +24,63 @@ export async function GET(req: Request) {
       return jsonOk({ projects: [], files: [], findings: [] });
     }
 
-    const db = getAdminDb();
-    const [allProjects, filesSnap, findingsSnap] = await Promise.all([
-      listUserProjects(user.id),
-      db.collection("project_files").where("user_id", "==", user.id).get(),
-      db.collection("security_findings").where("user_id", "==", user.id).get(),
-    ]);
+    let snapshot = searchCache.get(user.id);
+    if (!snapshot || Date.now() >= snapshot.expiresAt) {
+      const db = getAdminDb();
+      const [allProjects, filesSnap, findingsSnap] = await Promise.all([
+        listUserProjects(user.id),
+        db
+          .collection("project_files")
+          .where("user_id", "==", user.id)
+          .select("project_id", "path", "language")
+          .limit(120)
+          .get(),
+        db
+          .collection("security_findings")
+          .where("user_id", "==", user.id)
+          .select("project_id", "title", "severity", "file_path")
+          .limit(80)
+          .get(),
+      ]);
 
-    const projectMap = new Map(allProjects.map((p) => [p.id, p.name]));
+      const projectMap = new Map(allProjects.map((p) => [p.id, p.name]));
+      snapshot = {
+        expiresAt: Date.now() + 45_000,
+        projects: allProjects.map((p) => ({
+          id: p.id,
+          name: p.name,
+          description: p.description,
+          application_type: p.application_type,
+          framework: p.framework,
+        })),
+        files: filesSnap.docs.map((d) => {
+          const data = d.data() as {
+            project_id: string;
+            path: string;
+            language: string;
+          };
+          return {
+            id: d.id,
+            project_id: data.project_id,
+            project_name: projectMap.get(data.project_id) || "Project",
+            path: data.path,
+            language: data.language,
+          };
+        }),
+        findings: findingsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as {
+            project_id: string;
+            title: string;
+            severity: string;
+            file_path: string;
+          }),
+        })),
+      };
+      searchCache.set(user.id, snapshot);
+    }
 
-    const projects = allProjects
+    const projects = snapshot.projects
       .filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
@@ -31,45 +88,18 @@ export async function GET(req: Request) {
           p.application_type.toLowerCase().includes(q)
       )
       .slice(0, 8)
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        application_type: p.application_type,
-        framework: p.framework,
+      .map(({ id, name, application_type, framework }) => ({
+        id,
+        name,
+        application_type,
+        framework,
       }));
 
-    const files = filesSnap.docs
-      .map((d) => ({
-        id: d.id,
-        ...(d.data() as {
-          project_id: string;
-          path: string;
-          language: string;
-          content: string;
-        }),
-      }))
-      .filter(
-        (f) => f.path.toLowerCase().includes(q) || f.content.toLowerCase().includes(q)
-      )
-      .slice(0, 12)
-      .map((f) => ({
-        id: f.id,
-        project_id: f.project_id,
-        project_name: projectMap.get(f.project_id) || "Project",
-        path: f.path,
-        language: f.language,
-      }));
+    const files = snapshot.files
+      .filter((f) => f.path.toLowerCase().includes(q) || f.project_name.toLowerCase().includes(q))
+      .slice(0, 12);
 
-    const findings = findingsSnap.docs
-      .map((d) => ({
-        id: d.id,
-        ...(d.data() as {
-          project_id: string;
-          title: string;
-          severity: string;
-          file_path: string;
-        }),
-      }))
+    const findings = snapshot.findings
       .filter(
         (s) => s.title.toLowerCase().includes(q) || s.file_path.toLowerCase().includes(q)
       )

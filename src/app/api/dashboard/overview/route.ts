@@ -6,19 +6,36 @@ import { getEnvHealth } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
+const overviewCache = new Map<string, { expiresAt: number; payload: Record<string, unknown> }>();
+
 export async function GET() {
   try {
     const user = await requireAuthenticatedUser();
+    const cached = overviewCache.get(user.id);
+    if (cached && Date.now() < cached.expiresAt) {
+      return jsonOk(cached.payload);
+    }
+
     const env = getEnvHealth();
     const db = getAdminDb();
 
     const [projects, tasksSnap, deploysSnap, usageSnap, findingsSnap] =
       await Promise.all([
         listUserProjects(user.id),
-        db.collection("agent_tasks").where("user_id", "==", user.id).get(),
-        db.collection("deployments").where("user_id", "==", user.id).get(),
-        db.collection("usage_records").where("user_id", "==", user.id).get(),
-        db.collection("security_findings").where("user_id", "==", user.id).get(),
+        db.collection("agent_tasks").where("user_id", "==", user.id).limit(50).get(),
+        db.collection("deployments").where("user_id", "==", user.id).limit(25).get(),
+        db
+          .collection("usage_records")
+          .where("user_id", "==", user.id)
+          .select("total_tokens", "credits_delta")
+          .limit(300)
+          .get(),
+        db
+          .collection("security_findings")
+          .where("user_id", "==", user.id)
+          .select("status", "severity")
+          .limit(200)
+          .get(),
       ]);
 
     const projectNameMap = new Map(projects.map((p) => [p.id, p.name]));
@@ -79,7 +96,7 @@ export async function GET() {
       }
     });
 
-    return jsonOk({
+    const payload: Record<string, unknown> = {
       user,
       env,
       projects: projects.map((p) => ({
@@ -99,7 +116,9 @@ export async function GET() {
         openHigh,
         totalOpen,
       },
-    });
+    };
+    overviewCache.set(user.id, { expiresAt: Date.now() + 45_000, payload });
+    return jsonOk(payload);
   } catch (err) {
     return handleApiError(err);
   }
