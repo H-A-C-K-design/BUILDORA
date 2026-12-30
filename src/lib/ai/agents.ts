@@ -43,6 +43,16 @@ import {
   buildWebDesignSkillPrompt,
   detectWebDesignMode,
 } from "@/lib/ai/web-design-skills";
+import {
+  buildCategoryDesignPrompt,
+  resolveWebsiteCategoryBlueprint,
+} from "@/lib/ai/category-design-engine";
+import { buildProjectMemoryDigest } from "@/lib/ai/project-context";
+import {
+  runWorkspaceValidationAudit,
+  validateDependencies,
+  validateGeneratedFilePath,
+} from "@/lib/ai/validation-engine";
 import { isImageAttachment } from "@/lib/image-attachments";
 import {
   buildRepairPrompt,
@@ -316,6 +326,26 @@ export async function* orchestrateBuildWorkflow(opts: {
     mode: designMode.mode,
     role: "builder",
   });
+  const categoryBlueprint = resolveWebsiteCategoryBlueprint(
+    opts.prompt,
+    project.application_type
+  );
+  const categoryDesignBlock =
+    designMode.mode === "exact_homepage_replica" || designMode.mode === "error_screenshot_fix"
+      ? ""
+      : buildCategoryDesignPrompt(categoryBlueprint, { isFollowUp });
+  const recentModNotes = historyMessages
+    .filter((m) => m.role === "assistant" && Array.isArray(m.agent_steps?.changedFiles) && m.agent_steps.changedFiles.length > 0)
+    .slice(-5)
+    .map((m) => `Modified: ${m.agent_steps!.changedFiles!.join(", ")}`);
+  const projectMemory = buildProjectMemoryDigest({
+    projectName: project.name,
+    framework: project.framework,
+    applicationType: project.application_type,
+    files: existingFiles,
+    recentModifications: recentModNotes,
+    statusLabel: isFollowUp ? "existing_project_edit" : "greenfield_build",
+  });
   const requestedNorm = normalizeModelId(opts.requestedModel || project.preferred_model);
   let activeModel =
     requestedNorm.provider === "gemini" ? requestedNorm.model : GEMINI_DEFAULT_MODEL;
@@ -369,9 +399,12 @@ export async function* orchestrateBuildWorkflow(opts: {
         userId: opts.userId,
         requestedModel: activeModel,
         systemInstruction: hasImageAttachments
-          ? `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${SCREENSHOT_ANALYSIS_RULES}\n\n${plannerWebDesignSkill}`
-          : `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${plannerWebDesignSkill}`,
+          ? `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${SCREENSHOT_ANALYSIS_RULES}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`
+          : `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`,
         prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference}, Auth required: ${project.auth_required})
+Detected Vertical Category: ${categoryBlueprint.label}
+
+${projectMemory.formatted}
 
 Conversation History (previous prompts & turns to preserve continuity):
 ${conversationHistoryContext}
@@ -423,6 +456,12 @@ ${existingFilesContext}`,
               },
             },
             sectionBlueprints: { type: "array", items: { type: "string" } },
+            targetAudience: { type: "string" },
+            animationStrategy: { type: "string" },
+            responsiveBehavior: { type: "string" },
+            dataFlow: { type: "string" },
+            validationPlan: { type: "array", items: { type: "string" } },
+            warnings: { type: "array", items: { type: "string" } },
             sections: { type: "array", items: { type: "string" } },
             interactions: { type: "array", items: { type: "string" } },
             pages: { type: "array", items: { type: "string" } },
@@ -832,6 +871,8 @@ ${
 ${ANTIGRAVITY_BUILDER_STYLE_RULES}
 
 ${hasImageAttachments ? `${SCREENSHOT_ANALYSIS_RULES}\n\n` : ""}${builderWebDesignSkill}${
+      categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""
+    }${
       designMode.mode === "exact_homepage_replica"
         ? ""
         : `\n\n${WEBSITE_DETAIL_SPEC}`
@@ -860,6 +901,9 @@ Application Type: ${project.application_type}
 Framework: ${project.framework}
 Database Preference: ${project.database_preference}
 Auth Required: ${project.auth_required}
+
+Project Memory Digest (preserve existing design tokens, exports, and components unless replacing):
+${projectMemory.formatted}
 
 Conversation History (connect with old prompts & carry forward prior requirements):
 ${conversationHistoryContext}
@@ -899,6 +943,9 @@ ${existingFilesContext}`;
       try {
         filePath = sanitizeRelativeProjectPath(entry.path);
       } catch {
+        return null;
+      }
+      if (!validateGeneratedFilePath(filePath).allowed) {
         return null;
       }
       if (savedPathsThisTurn.has(filePath)) {
@@ -1250,29 +1297,40 @@ ${existingFilesContext}`;
     );
     const MAX_REPAIR_PASSES = 3;
     let totalAutoFixes = 0;
+    let repairPassesRun = 0;
     const autoFixedPaths = new Set<string>();
+    const declaredDeps = Array.isArray(plan.dependencies)
+      ? plan.dependencies.map((d) => String(d))
+      : [];
 
     let bundleResult = await bundleProjectPreview(currentFiles, project.name);
     let strictLucideErrors = validateLucideImports(currentFiles);
     let undeclaredErrors = bundleResult.success
       ? validateUndeclaredIdentifiers(currentFiles)
       : [];
+    let validationAudit = runWorkspaceValidationAudit(currentFiles, declaredDeps);
+
+    const collectRepairTargets = () => [
+      ...bundleResult.errors,
+      ...strictLucideErrors,
+      ...undeclaredErrors,
+      ...validationAudit.missingImports,
+      ...validationAudit.truncationIssues,
+      ...validationAudit.assetWarnings,
+    ];
 
     for (
       let pass = 1;
       pass <= MAX_REPAIR_PASSES &&
-      (!bundleResult.success || strictLucideErrors.length > 0 || undeclaredErrors.length > 0) &&
+      collectRepairTargets().length > 0 &&
       !opts.signal?.aborted &&
       !opts.onlyAgent;
       pass += 1
     ) {
-      const combinedErrors = [
-        ...bundleResult.errors,
-        ...strictLucideErrors,
-        ...undeclaredErrors,
-      ];
+      const combinedErrors = collectRepairTargets();
       const fileGroups = groupErrorsByFile(combinedErrors, currentFiles).slice(0, 3);
       if (fileGroups.length === 0) break;
+      repairPassesRun = pass;
 
       let updatedInPass = false;
       for (const group of fileGroups) {
@@ -1365,6 +1423,7 @@ ${existingFilesContext}`;
       undeclaredErrors = bundleResult.success
         ? validateUndeclaredIdentifiers(currentFiles)
         : [];
+      validationAudit = runWorkspaceValidationAudit(currentFiles, declaredDeps);
     }
 
     if (autoFixedPaths.size > 0 && !opts.onlyAgent) {
@@ -1385,17 +1444,51 @@ ${existingFilesContext}`;
       ...bundleResult.errors,
       ...strictLucideErrors,
       ...undeclaredErrors,
+      ...validationAudit.missingImports,
+      ...validationAudit.truncationIssues,
     ];
+    const qualityWarnings = [
+      ...bundleResult.warnings,
+      ...validationAudit.assetWarnings,
+      ...validationAudit.responsiveWarnings,
+      ...validationAudit.stubWarnings,
+      ...validationAudit.animationWarnings,
+    ];
+    const depReport = validateDependencies([
+      ...declaredDeps,
+      ...validationAudit.dependencyReport.allowed,
+      ...validationAudit.dependencyReport.flagged,
+    ]);
     const testsPassed = bundleResult.success && allTestErrors.length === 0;
     const remainingErrors = allTestErrors.length;
     const testSummary = testsPassed
       ? autoFixedPaths.size > 0
-        ? `Great news — auto-fixed ${totalAutoFixes} error(s) in ${Array.from(autoFixedPaths).join(", ")}; compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
-        : `Great news — compiled ${bundleResult.fileCount} files cleanly with 0 errors.`
+        ? `Great news — auto-fixed ${totalAutoFixes} error(s) in ${Array.from(autoFixedPaths).join(", ")} (${repairPassesRun}/${MAX_REPAIR_PASSES} repair pass(es)); compiled ${bundleResult.fileCount} files cleanly with 0 errors${qualityWarnings.length > 0 ? ` (${qualityWarnings.length} quality notice(s))` : ""}.`
+        : `Great news — compiled ${bundleResult.fileCount} files cleanly with 0 errors${qualityWarnings.length > 0 ? ` (${qualityWarnings.length} quality notice(s))` : ""}.`
       : `Found ${remainingErrors} remaining error(s) across ${bundleResult.fileCount} files${
-          autoFixedPaths.size > 0 ? ` after auto-repairing ${autoFixedPaths.size} file(s)` : ""
+          autoFixedPaths.size > 0 ? ` after ${repairPassesRun} repair pass(es) on ${autoFixedPaths.size} file(s)` : ""
         }. Review the diagnostics or run Auto-Fix to resolve them cleanly.`;
     finalTestSummary = testSummary;
+
+    const validationReport = {
+      passed: testsPassed,
+      repairPassesRun,
+      maxRepairPasses: MAX_REPAIR_PASSES,
+      autoFixedFiles: Array.from(autoFixedPaths),
+      categoryId: categoryBlueprint.id,
+      designMode: designMode.mode,
+      designTokenCount: projectMemory.designTokens.length,
+      dependencyReport: depReport,
+      auditCounts: {
+        missingImports: validationAudit.missingImports.length,
+        truncationIssues: validationAudit.truncationIssues.length,
+        assetWarnings: validationAudit.assetWarnings.length,
+        responsiveWarnings: validationAudit.responsiveWarnings.length,
+        stubWarnings: validationAudit.stubWarnings.length,
+        animationWarnings: validationAudit.animationWarnings.length,
+      },
+      toolsUnavailable: validationAudit.toolsUnavailable,
+    };
 
     await recordAgentTask({
       projectId: opts.projectId,
@@ -1408,7 +1501,8 @@ ${existingFilesContext}`;
       output: {
         success: testsPassed,
         errors: allTestErrors,
-        warnings: bundleResult.warnings,
+        warnings: qualityWarnings,
+        validationReport,
       },
       errorMessage: testsPassed
         ? undefined
@@ -1422,7 +1516,8 @@ ${existingFilesContext}`;
       data: {
         success: testsPassed,
         errors: allTestErrors,
-        warnings: bundleResult.warnings,
+        warnings: qualityWarnings,
+        validationReport,
         summary: testSummary,
       },
     };

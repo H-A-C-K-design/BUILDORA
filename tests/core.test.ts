@@ -125,6 +125,17 @@ import {
   detectWebDesignMode,
 } from "../src/lib/ai/web-design-skills.ts";
 import {
+  WEBSITE_CATEGORY_BLUEPRINTS,
+  buildCategoryDesignPrompt,
+  resolveWebsiteCategoryBlueprint,
+} from "../src/lib/ai/category-design-engine.ts";
+import { buildProjectMemoryDigest } from "../src/lib/ai/project-context.ts";
+import {
+  runWorkspaceValidationAudit,
+  validateDependencies,
+  validateGeneratedFilePath,
+} from "../src/lib/ai/validation-engine.ts";
+import {
   consumeImagesInWindow,
   evaluateImageQuotaWindow,
   formatImageQuotaExhaustedMessage,
@@ -1051,6 +1062,137 @@ test("Web design skills engine defaults uploaded homepage images to exact 1:1 re
     }).mode,
     "web_design_refinement"
   );
+});
+
+test("12-category design engine, project memory digest, validation audit, and 10 upgrade scenarios", async () => {
+  // All 12 distinct website category blueprints exist and resolve accurately
+  assert.equal(WEBSITE_CATEGORY_BLUEPRINTS.length, 12);
+  const categoryCases: Array<[string, string]> = [
+    ["Build a premium SaaS landing page with pricing", "saas"],
+    ["Build an AI product website for our LLM copilot", "ai-product"],
+    ["Create a corporate business website for consulting", "business"],
+    ["Generate a complete designer portfolio website", "portfolio"],
+    ["Generate a modern e-commerce store with cart and wishlist", "ecommerce"],
+    ["Create an education platform with courses and quizzes", "education"],
+    ["Build a healthcare clinic website with doctor booking", "healthcare"],
+    ["Create an analytics dashboard with metrics table", "dashboard"],
+    ["Build a creative digital agency website", "agency"],
+    ["Create my personal website with bio and blog", "personal"],
+    ["Build a startup beta launch site with waitlist", "startup"],
+    ["Build a developer API documentation site", "documentation"],
+  ];
+  for (const [prompt, expectedId] of categoryCases) {
+    const bp = resolveWebsiteCategoryBlueprint(prompt);
+    assert.equal(bp.id, expectedId, `Expected "${expectedId}" for "${prompt}", got "${bp.id}"`);
+    const text = buildCategoryDesignPrompt(bp);
+    assert.equal(text.includes(bp.label.toUpperCase()), true);
+    assert.equal(text.includes("prefers-reduced-motion"), true);
+  }
+
+  // Scenario 5 & 9: Project memory digest preserves tokens, exports, dependencies, and recent edits
+  const digest = buildProjectMemoryDigest({
+    projectName: "NovaStore",
+    framework: "Next.js (TypeScript)",
+    applicationType: "E-commerce",
+    files: [
+      {
+        path: "src/index.css",
+        language: "css",
+        content: ":root { --bg: #FAFAFA; --accent: #0D343E; } @keyframes fadeUp { from { opacity: 0; } to { opacity: 1; } }",
+      },
+      {
+        path: "src/components/Navbar.tsx",
+        language: "typescript",
+        content: `import React from "react"; import { ShoppingBag } from "lucide-react"; export function Navbar() { return <nav><ShoppingBag /></nav>; }`,
+      },
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `import React from "react"; import { Navbar } from "./components/Navbar"; export default function App() { return <Navbar />; }`,
+      },
+    ],
+    recentModifications: ["Modified: src/components/Navbar.tsx"],
+    knownIssues: ["Missing wishlist page"],
+  });
+  assert.equal(digest.designTokens.some((t) => t.name === "--accent" && t.value === "#0D343E"), true);
+  assert.equal(
+    digest.componentsAndExports.some(
+      (c) => c.path === "src/components/Navbar.tsx" && c.exports.includes("Navbar")
+    ),
+    true
+  );
+  assert.equal(digest.detectedDependencies.includes("lucide-react"), true);
+  assert.equal(digest.formatted.includes("Missing wishlist page"), true);
+  assert.equal(digest.formatted.includes("Modified: src/components/Navbar.tsx"), true);
+
+  // Scenarios 6, 7, 8 & Security: Validation audit catches imports, truncation, broken assets, fixed width, stubs, and unsafe paths
+  const audit = runWorkspaceValidationAudit(
+    [
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `import React from "react";
+import { MissingWidget } from "./components/MissingWidget";
+import evilPkg from "unknown-unsafe-pkg";
+export default function App() {
+  return <div className="w-[1200px] animate-bounce"><img src="/images/missing-hero.jpg" /><button onClick={() => {}}>TODO lorem ipsum</button><MissingWidget /></div>`,
+      },
+      {
+        path: "index.html",
+        language: "html",
+        content: "<html><body></body></html>",
+      },
+    ],
+    ["framer-motion", "evil-shell-pkg"]
+  );
+  assert.equal(audit.missingImports.some((e) => e.text.includes("./components/MissingWidget")), true);
+  assert.equal(audit.truncationIssues.length >= 1, true);
+  assert.equal(audit.assetWarnings.some((w) => w.text.includes("/images/missing-hero.jpg")), true);
+  assert.equal(audit.responsiveWarnings.some((w) => w.text.includes("w-[1200px]")), true);
+  assert.equal(audit.responsiveWarnings.some((w) => w.text.includes("viewport")), true);
+  assert.equal(audit.stubWarnings.length >= 2, true);
+  assert.equal(audit.animationWarnings.length >= 1, true);
+  assert.equal(audit.dependencyReport.allowed.includes("framer-motion"), true);
+  assert.equal(audit.dependencyReport.flagged.includes("unknown-unsafe-pkg"), true);
+  assert.equal(audit.dependencyReport.flagged.includes("evil-shell-pkg"), true);
+  assert.equal(audit.toolsUnavailable.length >= 2, true);
+
+  assert.equal(validateGeneratedFilePath(".env.local").allowed, false);
+  assert.equal(validateGeneratedFilePath(".git/config").allowed, false);
+  assert.equal(validateGeneratedFilePath("certs/server.key").allowed, false);
+  assert.equal(validateGeneratedFilePath("src/components/Hero.tsx").allowed, true);
+  assert.deepEqual(validateDependencies(["lucide-react", "bad-pkg"]), {
+    allowed: ["lucide-react"],
+    flagged: ["bad-pkg"],
+  });
+
+  // Scenario 6 runtime CSS guarantee: preview bundler injects smooth-scroll + prefers-reduced-motion
+  const previewOut = await bundleProjectPreview(
+    [
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `import React from "react"; export default function App() { return <main><h1>Animated Site</h1></main>; }`,
+      },
+    ],
+    "MotionSite"
+  );
+  assert.equal(previewOut.success, true);
+  assert.equal(previewOut.html.includes("scroll-behavior: smooth"), true);
+  assert.equal(previewOut.html.includes("prefers-reduced-motion: reduce"), true);
+
+  // Scenario 10: Incomplete/ambiguous prompt triggers targeted clarification rather than blind codegen
+  const req = buildBaseRequirements({
+    prompt: "Create a website",
+    projectName: "My Site",
+  });
+  const qs = buildDynamicClarificationQuestions({
+    requirements: req,
+    prompt: "Create a website",
+    alreadyAnsweredFields: new Set<string>(),
+    batchId: "test_batch",
+  });
+  assert.equal(qs.length > 0 && qs.length <= 3, true);
 });
 
 test("Code repair helpers group errors, discover siblings, extract clean code, and build auto-fix prompt", () => {
