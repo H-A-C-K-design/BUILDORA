@@ -17,6 +17,7 @@ import { checkRateLimit } from "@/lib/security/rate-limit";
 import { runTextModel, resolveUserProviderKey } from "@/lib/ai/client";
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 import {
+  BUILDORA_DEVELOPER_SYSTEM_PROMPT,
   POSITIVE_EXPLANATION_STYLE_RULES,
   buildConversationHistoryContext,
   type ConversationMessageLike,
@@ -144,7 +145,7 @@ async function generatePlanWithLlmFallback(opts: {
     const resp = await runTextModel({
       userId: opts.userId,
       requestedModel: GEMINI_DEFAULT_MODEL,
-      systemInstruction: `You are the Buildora AI Product Architect. Produce a complete, concrete, encouraging 16-part project specification plan grounded strictly in the user's confirmed requirements. Never invent fake database rows or claim features are already built.
+      systemInstruction: `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}\n\nYou are acting as the Buildora AI Product Architect. Produce a complete, concrete, encouraging 16-part project specification plan grounded strictly in the user's confirmed requirements. Never invent fake database rows or claim features are already built.
 ${POSITIVE_EXPLANATION_STYLE_RULES}
 Return strict valid JSON matching the schema.`,
       prompt: `Confirmed Requirements:\n${JSON.stringify(opts.requirements, null, 2)}\n\nExisting Files: ${opts.existingFilePaths.join(", ") || "(None — greenfield)"}\n\nConversation History:\n${opts.historyContext}${opts.feedback ? `\n\nUser Plan Feedback to Incorporate:\n${opts.feedback}` : ""}`,

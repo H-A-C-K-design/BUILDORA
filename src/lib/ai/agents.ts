@@ -32,6 +32,7 @@ import { GEMINI_DEFAULT_MODEL, normalizeModelId } from "@/lib/ai/models";
 import {
   ANTIGRAVITY_BUILDER_STYLE_RULES,
   ANTIGRAVITY_PLANNER_INSTRUCTION,
+  BUILDORA_DEVELOPER_SYSTEM_PROMPT,
   SCREENSHOT_ANALYSIS_RULES,
   WEBSITE_DETAIL_SPEC,
   buildConversationHistoryContext,
@@ -399,8 +400,8 @@ export async function* orchestrateBuildWorkflow(opts: {
         userId: opts.userId,
         requestedModel: activeModel,
         systemInstruction: hasImageAttachments
-          ? `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${SCREENSHOT_ANALYSIS_RULES}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`
-          : `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`,
+          ? `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}\n\n${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${SCREENSHOT_ANALYSIS_RULES}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`
+          : `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}\n\n${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`,
         prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference}, Auth required: ${project.auth_required})
 Detected Vertical Category: ${categoryBlueprint.label}
 
@@ -867,7 +868,9 @@ ${
       };
     }
 
-    const systemPrompt = `You are the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
+    const systemPrompt = `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}
+
+You are acting as the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
 ${ANTIGRAVITY_BUILDER_STYLE_RULES}
 
 ${hasImageAttachments ? `${SCREENSHOT_ANALYSIS_RULES}\n\n` : ""}${builderWebDesignSkill}${
@@ -1352,7 +1355,7 @@ ${existingFilesContext}`;
             userId: opts.userId,
             requestedModel: activeModel,
             systemInstruction:
-              "You are the Buildora AI Code Repair & Accuracy Engine. Fix ALL listed compile, TypeScript, JSX, missing-import, named/default export mismatch, and invalid lucide-react icon errors while preserving existing design and functionality from Conversation Context. Use only real lucide-react icon names. Output ONLY a single <buildora_file path=\"...\" action=\"upsert\">...</buildora_file> tag with the complete, valid file code (zero markdown prose outside the tag, zero TODOs).",
+              `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}\n\nYou are acting as the Buildora AI Code Repair & Accuracy Engine. Fix ALL listed compile, TypeScript, JSX, missing-import, named/default export mismatch, and invalid lucide-react icon errors while preserving existing design and functionality from Conversation Context. Use only real lucide-react icon names. Output ONLY a single <buildora_file path="..." action="upsert">...</buildora_file> tag with the complete, valid file code (zero markdown prose outside the tag, zero TODOs).`,
             prompt: buildRepairPrompt({
               projectName: project.name,
               targetFile: brokenFile,

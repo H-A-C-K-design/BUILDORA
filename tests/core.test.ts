@@ -108,6 +108,7 @@ import {
 import {
   ANTIGRAVITY_BUILDER_STYLE_RULES,
   ANTIGRAVITY_PLANNER_INSTRUCTION,
+  BUILDORA_DEVELOPER_SYSTEM_PROMPT,
   POSITIVE_API_SYSTEM_PROMPT,
   POSITIVE_EXPLANATION_STYLE_RULES,
   SCREENSHOT_ANALYSIS_RULES,
@@ -1562,6 +1563,24 @@ test("Positive response & explanation rules apply across planner, builder, and e
     POSITIVE_API_SYSTEM_PROMPT.includes("POSITIVE TONE & CLEAR EXPLANATION STANDARD"),
     true
   );
+
+  // Core Buildora AI website developer persona & engineering contract
+  assert.equal(BUILDORA_DEVELOPER_SYSTEM_PROMPT.includes("CORE BEHAVIOR:"), true);
+  assert.equal(BUILDORA_DEVELOPER_SYSTEM_PROMPT.includes("Do not invent libraries or APIs"), true);
+  assert.equal(BUILDORA_DEVELOPER_SYSTEM_PROMPT.includes("preserve unrelated components"), true);
+  assert.equal(BUILDORA_DEVELOPER_SYSTEM_PROMPT.includes("ask one focused clarification"), true);
+  assert.equal(BUILDORA_DEVELOPER_SYSTEM_PROMPT.includes("better working website"), true);
+  assert.equal(
+    BUILDORA_DEVELOPER_SYSTEM_PROMPT.includes("available validation checks have passed"),
+    true
+  );
+  const agentsSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/ai/agents.ts"), "utf8");
+  const architectSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/app/api/projects/[id]/architect/route.ts"),
+    "utf8"
+  );
+  assert.equal(agentsSrc.includes("BUILDORA_DEVELOPER_SYSTEM_PROMPT"), true);
+  assert.equal(architectSrc.includes("BUILDORA_DEVELOPER_SYSTEM_PROMPT"), true);
 
   // Prepends system prompt when absent
   const injected = applyPositiveApiSystemPrompt([
