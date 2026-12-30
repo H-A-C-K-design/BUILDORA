@@ -464,7 +464,7 @@ export default function DashboardOverviewPage() {
                         className={`inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] px-3 py-1.5 text-[11px] font-medium text-[#374151] transition-colors ${
                           imagesRemaining <= 0 ? "opacity-45 cursor-not-allowed" : "cursor-pointer"
                         }`}
-                        title="Upload or paste a homepage image for detailed Web Design recreation (max 10 images; resets 16h after reaching 0)"
+                        title="Upload or paste a homepage image to generate the exact same homepage 1:1 (max 10 images; resets 16h after reaching 0)"
                       >
                         <ImageIcon className="w-3 h-3" />
                         <span>Homepage Image</span>

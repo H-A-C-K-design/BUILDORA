@@ -118,6 +118,7 @@ import {
   formatFinalAssistantResponse,
 } from "../src/lib/ai/prompt-context.ts";
 import {
+  EXACT_HOMEPAGE_REPLICA_SKILL,
   HOMEPAGE_IMAGE_DETAIL_SKILL,
   WEB_DESIGN_SKILL_DEFINITIONS,
   buildWebDesignSkillPrompt,
@@ -955,38 +956,64 @@ test("Prompt context preserves old conversation turns, prioritizes mentioned fil
   assert.equal(formatted.includes("0 findings."), true);
 });
 
-test("Web design skills engine activates homepage image detailing, error debugging, greenfield, and refinement modes", () => {
+test("Web design skills engine defaults uploaded homepage images to exact 1:1 replica and handles expand, error, greenfield, and refinement modes", () => {
   assert.equal(WEB_DESIGN_SKILL_DEFINITIONS.length, 8);
   assert.equal(
     WEB_DESIGN_SKILL_DEFINITIONS.every((s) => s.id && s.title && s.directive.length > 40),
     true
   );
 
-  // Uploaded homepage image -> full homepage visual reconstruction + detailing
-  const imgMode = detectWebDesignMode({
+  // Uploaded homepage image (blank or "same homepage" / Marathi) -> STRICT 1:1 exact replica
+  const replicaMode = detectWebDesignMode({
     prompt: "",
     hasImages: true,
     isFollowUp: false,
     existingFileCount: 0,
   });
-  assert.equal(imgMode.mode, "homepage_image_detail");
-  assert.equal(imgMode.activeSkills.length, 8);
-  assert.equal(imgMode.badgeLabel.includes("Homepage Image Detailing"), true);
+  assert.equal(replicaMode.mode, "exact_homepage_replica");
+  assert.equal(replicaMode.badgeLabel.includes("Exact Replica"), true);
 
-  const imgBuilderPrompt = buildWebDesignSkillPrompt({
-    mode: imgMode.mode,
+  assert.equal(
+    detectWebDesignMode({
+      prompt: "same image sarkha exact homepage banav",
+      hasImages: true,
+      isFollowUp: true,
+      existingFileCount: 3,
+    }).mode,
+    "exact_homepage_replica"
+  );
+
+  const replicaBuilderPrompt = buildWebDesignSkillPrompt({
+    mode: replicaMode.mode,
     role: "builder",
   });
-  assert.equal(imgBuilderPrompt.includes(HOMEPAGE_IMAGE_DETAIL_SKILL), true);
-  assert.equal(imgBuilderPrompt.includes("BELOW-THE-FOLD EXPANSION"), true);
-  assert.equal(imgBuilderPrompt.includes("Design Details Extracted"), true);
+  assert.equal(replicaBuilderPrompt.includes(EXACT_HOMEPAGE_REPLICA_SKILL), true);
+  assert.equal(replicaBuilderPrompt.includes("NO UNREQUESTED EXTRAS"), true);
+  assert.equal(replicaBuilderPrompt.includes("Exact Image Replica Details"), true);
 
-  const imgPlannerPrompt = buildWebDesignSkillPrompt({
-    mode: imgMode.mode,
+  const replicaPlannerPrompt = buildWebDesignSkillPrompt({
+    mode: replicaMode.mode,
     role: "planner",
   });
-  assert.equal(imgPlannerPrompt.includes("spacingAndGrid"), true);
-  assert.equal(imgPlannerPrompt.includes("sectionBlueprints"), true);
+  assert.equal(replicaPlannerPrompt.includes("exactReplicaSpec"), true);
+  assert.equal(replicaPlannerPrompt.includes("exactSectionsInOrder"), true);
+  assert.equal(replicaPlannerPrompt.includes("doNotAdd"), true);
+
+  // Explicit request to expand below the fold -> image + expanded sections mode
+  const expandMode = detectWebDesignMode({
+    prompt: "use this homepage image and expand below the fold with extra sections",
+    hasImages: true,
+    isFollowUp: false,
+    existingFileCount: 0,
+  });
+  assert.equal(expandMode.mode, "homepage_image_detail");
+  assert.equal(expandMode.activeSkills.length, 8);
+  assert.equal(
+    buildWebDesignSkillPrompt({ mode: expandMode.mode, role: "builder" }).includes(
+      HOMEPAGE_IMAGE_DETAIL_SKILL
+    ),
+    true
+  );
 
   // Error screenshot without design intent -> focused regression-guarded fix
   const errMode = detectWebDesignMode({

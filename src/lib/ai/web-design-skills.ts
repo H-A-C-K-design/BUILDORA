@@ -1,4 +1,5 @@
 export type WebDesignMode =
+  | "exact_homepage_replica"
   | "homepage_image_detail"
   | "error_screenshot_fix"
   | "web_design_greenfield"
@@ -76,6 +77,35 @@ export const WEB_DESIGN_SKILL_DEFINITIONS: readonly WebDesignSkillDefinition[] =
   },
 ] as const;
 
+export const EXACT_HOMEPAGE_REPLICA_SKILL = `EXACT 1:1 HOMEPAGE REPLICA SKILL (STRICT VISUAL CLONE MODE — HIGHEST PRIORITY):
+You have been given an uploaded homepage image. The user wants the **EXACT SAME HOMEPAGE** generated from this image — same layout, same colors, same typography feel, same sections, same buttons, same proportions, and same visible text.
+
+FOLLOW THESE STRICT RULES:
+1. STRICT 1:1 VISUAL PARITY (NO UNREQUESTED EXTRAS):
+   - When placed side-by-side with the uploaded image, the generated website MUST look like the exact same homepage.
+   - DO NOT invent extra sections absent from the image (NO unrequested pricing tables, FAQ accordions, testimonial carousels, newsletter forms, or generic SaaS bento grids unless visibly shown in the uploaded image OR explicitly requested in the user's text).
+   - DO NOT alter polarity or color palette (keep light pages light, dark pages dark, never inject generic purple/indigo templates).
+   - If the workspace currently has an unrelated starter template in "src/App.tsx", REPLACE its layout and "src/index.css" completely so the rendered homepage matches the uploaded image 1:1.
+2. EXACT PIXEL-LEVEL LAYOUT & PROPORTION AUDIT:
+   - Match header height, background, border line, logo mark shape/position, brand wordmark styling, exact number/order/casing of navigation links, and right-side CTA/button pills.
+   - Match hero layout (centered / left-aligned / split columns & approximate column ratios such as 55/45 or 30/40/30), exact headline line breaks, eyebrow badges, subheadings, button shapes (sharp / rounded / pill), fill vs. outline contrast, and focal graphic/image container proportions.
+   - Match every visible section top-to-bottom in exact order: exact column count, card layout, corner radius, border hairline thickness, shadow depth, spacing, badges, stats, icons, and footer layout (ONLY include footer if visible in the image).
+3. VERBATIM TEXT & COPY TRANSCRIPTION:
+   - Transcribe visible brand names, navigation items, headlines, subheadings, buttons, badges, card titles, numbers, and labels faithfully in their exact casing (UPPERCASE / Title Case / lowercase).
+   - Only supply natural domain-matched copy where text in the image is genuinely tiny or unreadable.
+4. EXACT COLOR, FONT & SURFACE TOKENS:
+   - Extract exact approximate hex colors from the image and declare them as :root CSS variables inside "src/index.css" (--bg, --header-bg, --hero-bg, --surface, --ink, --ink-muted, --border, --accent, --accent-contrast, --btn-bg, --btn-text).
+   - Import the closest matching Google Fonts pairing via @import url(...) in "src/index.css" (never next/font) matching the image's exact typographic character (condensed display, editorial serif, geometric sans, mono micro-labels).
+5. REAL HTML/REACT CODE + FAITHFUL INLINE VISUALS (NO BROKEN IMAGES):
+   - Build EVERY header, nav, button, text block, card, badge, input, chart, and section using real semantic React + Tailwind CSS (never embed a full-page screenshot image).
+   - Recreate photos, hero sculptures, mockups, charts, avatars, and illustrations visible inside specific regions of the image using richly layered inline SVG compositions, CSS mesh/radial/linear gradients, subtle textures, glass layers, and matching lucide-react icons honoring the exact colors, lighting, framing, and aspect ratios seen in the screenshot. Never reference missing local paths like "/images/hero.jpg".
+6. CLEAN INTERACTIVITY & RESPONSIVE ADAPTATION (WITHOUT CHANGING DESKTOP LOOK):
+   - Preserve the exact resting desktop layout (1280px–1440px).
+   - Adapt smoothly down to tablet and mobile (360px+) with zero horizontal overflow (min-w-0, overflow-x-hidden) and a working mobile menu drawer.
+   - Wire visible buttons, nav links (smooth scroll), search inputs, tabs, and dropdowns with clean React state.
+7. REPORT EXACT REPLICA DETAILS:
+   - End your response with a concise "### Exact Image Replica Details" section listing the extracted hex colors, font pairing, sections reproduced top-to-bottom, and how focal visuals were reconstructed.`;
+
 export const HOMEPAGE_IMAGE_DETAIL_SKILL = `HOMEPAGE IMAGE → HIGH-DETAIL PRODUCTION WEBSITE SKILL (ACTIVE):
 You have been given an uploaded homepage image / design screenshot. Treat yourself as a Principal Web Designer & Staff Frontend Engineer reconstructing AND elevating it into a complete, richly detailed, interactive website.
 
@@ -103,7 +133,10 @@ const ERROR_SCREENSHOT_RE =
   /\b(error|exception|stack\s*trace|traceback|crash|broken|bug|not\s+working|undefined|cannot\s+read|typeerror|syntaxerror|referenceerror|compilation|build\s+fail|fix\s+this\s+error|fix\s+error|console\s+error|500|404)\b/i;
 
 const DESIGN_IMAGE_RE =
-  /\b(home\s*page|landing\s*page|website|design|redesign|layout|mockup|wireframe|template|ui|ux|hero|section|detail|detailing|recreate|clone|match|like\s+this|based\s+on|screenshot\s+of\s+a|style|theme|portfolio|store|dashboard)\b/i;
+  /\b(home\s*page|landing\s*page|website|design|redesign|layout|mockup|wireframe|template|ui|ux|hero|section|detail|detailing|recreate|clone|match|exact|same|replica|copy|pixel|like\s+this|based\s+on|screenshot\s+of\s+a|style|theme|portfolio|store|dashboard|sarkha|jasa|tasach|banav)\b/i;
+
+const EXPAND_BELOW_FOLD_RE =
+  /\b(expand\s+(below|more|extra|full)|add\s+(extra|more)\s+sections|more\s+sections|extend\s+(the\s+)?page|inspired\s+by|variation\s+of)\b/i;
 
 export function detectWebDesignMode(opts: {
   prompt: string;
@@ -123,10 +156,24 @@ export function detectWebDesignMode(opts: {
         activeSkills: ["responsive-a11y", "real-interactivity"],
       };
     }
+    if (EXPAND_BELOW_FOLD_RE.test(prompt)) {
+      return {
+        mode: "homepage_image_detail",
+        badgeLabel: "Web Design Skill · Image + Expanded Sections",
+        activeSkills: WEB_DESIGN_SKILL_DEFINITIONS.map((s) => s.id),
+      };
+    }
     return {
-      mode: "homepage_image_detail",
-      badgeLabel: "Web Design Skill · Homepage Image Detailing",
-      activeSkills: WEB_DESIGN_SKILL_DEFINITIONS.map((s) => s.id),
+      mode: "exact_homepage_replica",
+      badgeLabel: "Exact Replica · Same Homepage Active",
+      activeSkills: [
+        "design-tokens",
+        "typography-rhythm",
+        "spatial-layout",
+        "visual-assets",
+        "real-interactivity",
+        "responsive-a11y",
+      ],
     };
   }
 
@@ -153,6 +200,46 @@ export function buildWebDesignSkillPrompt(opts: {
     return `WEB DESIGN REGRESSION GUARD:
 - Focus strictly on diagnosing and fixing the error/defect visible in the attached screenshot(s).
 - Preserve all existing visual design tokens, layout sections, typography, animations, and working interactivity while fixing the root cause.`;
+  }
+
+  if (opts.mode === "exact_homepage_replica") {
+    const replicaSkills = WEB_DESIGN_SKILL_DEFINITIONS.filter((s) =>
+      new Set([
+        "design-tokens",
+        "typography-rhythm",
+        "spatial-layout",
+        "visual-assets",
+        "real-interactivity",
+        "responsive-a11y",
+      ]).has(s.id)
+    )
+      .map((s, idx) => `${idx + 1}. ${s.title}: ${s.directive}`)
+      .join("\n");
+
+    if (opts.role === "planner") {
+      return `${EXACT_HOMEPAGE_REPLICA_SKILL}
+
+SUPPORTING ENGINEERING RULES:
+${replicaSkills}
+
+PLANNER EXACT REPLICA EXTRACTION REQUIREMENT:
+Analyze the uploaded image pixel by pixel and populate exactReplicaSpec accurately:
+- brandName: exact visible brand/logo name
+- headerNavItems: exact visible navbar links in left-to-right order
+- colorHexTokens: exact extracted hex colors (--bg, --header-bg, --hero-bg, --surface, --ink, --ink-muted, --border, --accent, --btn-bg, --btn-text)
+- typographyStyle: exact font personality, casing, weights, and scale
+- heroExactTextAndLayout: exact hero column split, alignment, headline line breaks, eyebrow, CTAs, and spacing
+- exactSectionsInOrder: ONLY the sections visibly present in the uploaded image, top-to-bottom (do NOT invent extra sections!)
+- focalVisualDescriptions: exact color, silhouette, framing, and contents of each image/graphic/card visual to recreate via inline SVG + CSS gradients
+- borderRadiusAndShadowStyle: exact corner radius and hairline/shadow feel
+- doNotAdd: list unrequested SaaS extras (pricing, FAQ, testimonials, etc.) that are NOT in the image so the Builder omits them.
+Also set isIncrementalModification: false whenever building/replacing the homepage from the image.`;
+    }
+
+    return `${EXACT_HOMEPAGE_REPLICA_SKILL}
+
+SUPPORTING ENGINEERING RULES:
+${replicaSkills}`;
   }
 
   const skillIds =

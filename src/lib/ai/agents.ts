@@ -354,7 +354,9 @@ export async function* orchestrateBuildWorkflow(opts: {
         agent: "Planner",
         status: "running",
         summary:
-          designMode.mode === "homepage_image_detail"
+          designMode.mode === "exact_homepage_replica"
+            ? "Analyzing uploaded image pixel-by-pixel to replicate the exact same homepage..."
+            : designMode.mode === "homepage_image_detail"
             ? "Auditing uploaded homepage image, extracting design tokens, and planning detailed sections..."
             : "Analyzing requirements and planning architecture...",
         designMode: designMode.mode,
@@ -374,7 +376,9 @@ export async function* orchestrateBuildWorkflow(opts: {
 Conversation History (previous prompts & turns to preserve continuity):
 ${conversationHistoryContext}
 ${
-  designMode.mode === "homepage_image_detail"
+  designMode.mode === "exact_homepage_replica"
+    ? `\nAttached Homepage Image(s): ${imageAttachmentCount} image(s) attached — perform a STRICT 1:1 PIXEL & LAYOUT AUDIT to recreate the EXACT SAME HOMEPAGE. Fill exactReplicaSpec with exact brandName, headerNavItems, colorHexTokens, typographyStyle, heroExactTextAndLayout, exactSectionsInOrder (ONLY visible sections!), focalVisualDescriptions, borderRadiusAndShadowStyle, and doNotAdd.\n`
+    : designMode.mode === "homepage_image_detail"
     ? `\nAttached Homepage / Design Image(s): ${imageAttachmentCount} image(s) attached — perform a thorough pixel-level visual audit. Extract exact approximate hex colors, surface hierarchy, font mood, spacing/grid rhythm, hero focal visual, visible copy, AND plan rich below-the-fold expansion sections + interactive micro-details matching the exact design style.\n`
     : hasImageAttachments
     ? `\nAttached Screenshots: ${imageAttachmentCount} image(s) attached — inspect every screenshot carefully and capture its exact layout, colors, copy, or visible errors in summary, designSystem, sections, and interactions.\n`
@@ -403,6 +407,20 @@ ${existingFilesContext}`,
                 visualMotifs: { type: "string" },
               },
               required: ["palette", "typography", "mood"],
+            },
+            exactReplicaSpec: {
+              type: "object",
+              properties: {
+                brandName: { type: "string" },
+                headerNavItems: { type: "array", items: { type: "string" } },
+                colorHexTokens: { type: "string" },
+                typographyStyle: { type: "string" },
+                heroExactTextAndLayout: { type: "string" },
+                exactSectionsInOrder: { type: "array", items: { type: "string" } },
+                focalVisualDescriptions: { type: "array", items: { type: "string" } },
+                borderRadiusAndShadowStyle: { type: "string" },
+                doNotAdd: { type: "array", items: { type: "string" } },
+              },
             },
             sectionBlueprints: { type: "array", items: { type: "string" } },
             sections: { type: "array", items: { type: "string" } },
@@ -813,17 +831,27 @@ ${
     const systemPrompt = `You are the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
 ${ANTIGRAVITY_BUILDER_STYLE_RULES}
 
-${hasImageAttachments ? `${SCREENSHOT_ANALYSIS_RULES}\n\n` : ""}${builderWebDesignSkill}
-
-${WEBSITE_DETAIL_SPEC}
+${hasImageAttachments ? `${SCREENSHOT_ANALYSIS_RULES}\n\n` : ""}${builderWebDesignSkill}${
+      designMode.mode === "exact_homepage_replica"
+        ? ""
+        : `\n\n${WEBSITE_DETAIL_SPEC}`
+    }
 
 CRITICAL TECHNICAL & BUILD RULES:
 - For React/UI applications, ALWAYS output <buildora_file path="src/App.tsx" action="upsert"> FIRST before any other files, and ensure "src/App.tsx" exports a default React component (using React hooks, lucide-react icons, and Tailwind CSS utility classes) so the live sandboxed esbuild preview renders immediately.
-- Implement every planned section, designSystem token, and interaction from the Architecture Plan with thorough detail — never collapse rich sections into thin placeholders.
-- When building full websites or complex dashboards (INITIAL GENERATION MODE), keep "src/App.tsx" concise (target 200-450 lines — never stuff 900+ lines into a single file!) by extracting types ("src/types.ts"), rich domain seed data ("src/data/mockData.ts"), custom CSS tokens/keyframes ("src/index.css"), scroll-reveal primitives ("src/components/Reveal.tsx"), and reusable section/view components ("src/components/Navbar.tsx", "src/components/Footer.tsx", or domain view modules) across 3 to 6 files. Always close every </buildora_file> tag cleanly.
+${
+  designMode.mode === "exact_homepage_replica"
+    ? `- EXACT REPLICA PRIORITY: Replace "src/App.tsx" and "src/index.css" completely so the rendered homepage matches the uploaded image 1:1 — follow plan.exactReplicaSpec faithfully and DO NOT add unrequested extra sections, pricing tables, testimonials, or FAQ blocks missing from the image.`
+    : `- Implement every planned section, designSystem token, and interaction from the Architecture Plan with thorough detail — never collapse rich sections into thin placeholders.`
+}
+- When building full websites or complex dashboards (${designMode.mode === "exact_homepage_replica" ? "EXACT HOMEPAGE REPLICA MODE" : "INITIAL GENERATION MODE"}), keep "src/App.tsx" concise (target 200-450 lines — never stuff 900+ lines into a single file!) by extracting types ("src/types.ts"), seed data ("src/data/mockData.ts"), custom CSS tokens/fonts/keyframes ("src/index.css"), and focused visual/section components ("src/components/...") across 2 to 6 files. Always close every </buildora_file> tag cleanly.
 - You may split components into "src/components/..." and import them with relative paths (e.g. "./components/Navbar") or "@/components/..." and create backend API handlers under "src/app/api/.../route.ts" when backend logic is requested.
 - Only use packages available in standard browser React + lucide-react + Tailwind CSS inside frontend UI components, and strictly use real lucide-react icon names (e.g. Shield, Lock, Activity, CheckCircle2, XCircle, AlertTriangle, ArrowRight, ArrowUpRight, Layers, Users, BarChart2, BarChart3, TrendingUp, CreditCard, Search, ShoppingBag, Plus, Minus, Calendar, Clock, MapPin, BookOpen, Award, Zap, Sparkles, Menu, X, Sliders, Download, Star, Briefcase, Code2, Database, Terminal, Bell, Settings, Sun, Moon, Play, Pause, ChevronRight, Globe, Mail, Flame, RefreshCw — never invent names like ChartBar2 or XCircle2).
-- If existing files exist (${isFollowUp ? "FOLLOW-UP MODIFICATION MODE" : "INITIAL GENERATION MODE"}), ONLY emit <buildora_file> blocks for files you are adding or modifying — preserve all untouched files and all constraints from previous prompts!
+- ${
+      designMode.mode === "exact_homepage_replica"
+        ? `For exact image replication, emit "src/App.tsx" and "src/index.css" (plus any helper components you create) so the preview matches the uploaded homepage screenshot directly.`
+        : `If existing files exist (${isFollowUp ? "FOLLOW-UP MODIFICATION MODE" : "INITIAL GENERATION MODE"}), ONLY emit <buildora_file> blocks for files you are adding or modifying — preserve all untouched files and all constraints from previous prompts!`
+    }
 - NEVER embed real or fake secrets/passwords in source code.
 - Write complete, working code inside every <buildora_file> block.`;
 
@@ -839,7 +867,9 @@ ${conversationHistoryContext}
 Current User Request:
 ${opts.prompt}
 ${
-  designMode.mode === "homepage_image_detail"
+  designMode.mode === "exact_homepage_replica"
+    ? `\nAttached Homepage Image(s): ${imageAttachmentCount} image(s) attached — RECREATE THIS EXACT SAME HOMEPAGE 1:1. Match exact colors, fonts, header/nav links, hero layout, copy/casing, button styles, spacing, borders, corner radii, cards, and inline SVG/CSS focal visuals matching the image. Do NOT invent unrequested extra sections!\n`
+    : designMode.mode === "homepage_image_detail"
     ? `\nAttached Homepage / Design Image(s): ${imageAttachmentCount} image(s) attached — execute the Homepage Image → High-Detail Production Website Skill: match exact extracted colors, typography, layout ratios, borders, badges, and focal visuals; expand smoothly below the fold with cohesive domain sections; add real inline SVG/CSS visuals (zero broken /images paths); wire every interactive control; and document your design craft under "### Design Details Extracted".\n`
     : hasImageAttachments
     ? `\nAttached Screenshots: ${imageAttachmentCount} image(s) attached — analyze every screenshot carefully and faithfully implement or fix what is shown.\n`

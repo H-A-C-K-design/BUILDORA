@@ -1,6 +1,6 @@
 export const MAX_IMAGES_PER_PROMPT = 10;
 export const DEFAULT_IMAGE_PROMPT =
-  "Analyze the attached homepage/design image carefully, extract its exact color palette, typography mood, layout structure, and visual motifs, and build a richly detailed, responsive, interactive website matching it — expanding cleanly with cohesive below-the-fold sections and micro-interactions.";
+  "Generate the exact same homepage shown in the attached image. Carefully analyze and replicate the exact layout structure, proportions, colors, fonts, navbar links, hero composition, visible text/copy, buttons, cards, borders, spacing, and visual graphics 1:1 — do not add unrequested extra sections.";
 
 const ALLOWED_IMAGE_MIMES = new Set([
   "image/png",
