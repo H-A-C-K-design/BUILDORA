@@ -16,7 +16,9 @@ import {
   BookOpen,
   ChevronUp,
   ChevronDown,
+  Check,
 } from "lucide-react";
+import { CREDIT_PLANS, CREDIT_RESET_HOURS } from "@/lib/credits";
 import type { HomepageTelemetry } from "@/lib/public/showcase";
 import {
   Reveal,
@@ -153,6 +155,7 @@ export default function HomeClient({
                   { label: "MULTI-AGENTS", href: "#page-07" },
                   { label: "GEMINI · OPENAI · CLAUDE", href: "#page-09" },
                   { label: "MONACO & SECURITY", href: "#page-12" },
+                  { label: "PLANS & PRICING", href: "#plans" },
                   { label: "REVEAL LAB", href: "#page-19" },
                   { label: "DASHBOARD", href: dashboardHref },
                 ].map((item, idx) => (
@@ -257,6 +260,9 @@ export default function HomeClient({
             </a>
             <a href="#page-12" className="hover:text-[#6F0D10] transition-colors">
               CODE
+            </a>
+            <a href="#plans" className="hover:text-[#6F0D10] transition-colors">
+              PLANS
             </a>
             <Link
               href={dashboardHref}
@@ -858,6 +864,177 @@ export default function HomeClient({
 
       {/* PAGES 06–19: CODING ARCHITECTURE, MULTI-AGENTS, GEMINI / OPENAI / CLAUDE & REVEAL LAB */}
       <CodingSections telemetry={telemetry} isAuthenticated={isAuthenticated} />
+
+      {/* PLANS & PRICING SECTION */}
+      <section
+        id="plans"
+        className="w-full border-y border-[#141414]/15 bg-[#E7E2D8]/55 py-16 md:py-20"
+      >
+        <div className="max-w-[1440px] mx-auto px-5 md:px-10 space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#141414]/15 pb-6">
+            <div className="space-y-3">
+              <Reveal variant="curtain-left">
+                <p className="font-mono-label text-[11px] tracking-[0.18em] uppercase text-[#6F0D10]">
+                  / TRANSPARENT PLANS &amp; CREDITS
+                </p>
+              </Reveal>
+              <Reveal variant="curtain-up" delayMs={80}>
+                <h2 className="font-display text-4xl sm:text-5xl md:text-6xl font-bold uppercase leading-[0.94] tracking-tight">
+                  SIMPLE PRICING.
+                  <br />
+                  {CREDIT_RESET_HOURS}-HOUR RESET.
+                </h2>
+              </Reveal>
+            </div>
+            <Reveal variant="fade-rise" delayMs={160} className="max-w-md space-y-2">
+              <p className="text-xs sm:text-sm text-[#4A4843] leading-relaxed">
+                Start free with 8 credits every {CREDIT_RESET_HOURS} hours or upgrade via
+                zero-commission UPIPay checkout. Paid credits unlock strictly after payment
+                verification.
+              </p>
+              <Link
+                href={isAuthenticated ? "/dashboard/plans" : "/login"}
+                className="inline-flex items-center gap-1.5 font-mono-label text-[10px] tracking-[0.16em] uppercase text-[#6F0D10] hover:underline"
+              >
+                <span>{isAuthenticated ? "MANAGE YOUR PLAN" : "SIGN IN TO UPGRADE"}</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            </Reveal>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {CREDIT_PLANS.map((plan, idx) => {
+              const isFeatured = plan.id === "pro";
+              const ctaHref =
+                plan.id === "free"
+                  ? isAuthenticated
+                    ? "/dashboard/plans"
+                    : "/register"
+                  : isAuthenticated
+                  ? "/dashboard/plans"
+                  : "/login";
+
+              return (
+                <Reveal
+                  key={plan.id}
+                  variant="tilt-up"
+                  delayMs={idx * 100}
+                  className="h-full"
+                >
+                  <div
+                    className={`h-full flex flex-col justify-between p-7 md:p-8 border transition-transform duration-300 hover:-translate-y-1 ${
+                      isFeatured
+                        ? "bg-[#0D343E] text-[#EFECE6] border-[#0D343E] shadow-2xl"
+                        : "bg-[#EFECE6] text-[#141414] border-[#141414]/20 shadow-xs"
+                    }`}
+                  >
+                    <div className="space-y-6">
+                      <div className="flex items-center justify-between gap-3">
+                        <span
+                          className={`font-mono-label text-[10px] tracking-[0.18em] uppercase ${
+                            isFeatured ? "text-[#EFECE6]/70" : "text-[#5C5953]"
+                          }`}
+                        >
+                          0{idx + 1} / {plan.name.toUpperCase()}
+                        </span>
+                        {plan.badge && (
+                          <span
+                            className={`px-2.5 py-0.5 font-mono-label text-[10px] tracking-[0.14em] uppercase ${
+                              isFeatured
+                                ? "bg-[#6F0D10] text-[#EFECE6]"
+                                : "bg-[#141414] text-[#EFECE6]"
+                            }`}
+                          >
+                            {plan.badge}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="font-display text-5xl font-bold tracking-tight">
+                            {plan.priceLabel}
+                          </span>
+                          <span
+                            className={`font-mono-label text-[11px] uppercase tracking-[0.12em] ${
+                              isFeatured ? "text-[#EFECE6]/65" : "text-[#5C5953]"
+                            }`}
+                          >
+                            {plan.billingCycle}
+                          </span>
+                        </div>
+                        <p
+                          className={`text-xs leading-relaxed ${
+                            isFeatured ? "text-[#EFECE6]/80" : "text-[#4A4843]"
+                          }`}
+                        >
+                          {plan.description}
+                        </p>
+                      </div>
+
+                      <div
+                        className={`px-4 py-3 border flex items-center justify-between font-mono-label text-[11px] tracking-[0.12em] uppercase ${
+                          isFeatured
+                            ? "border-white/20 bg-white/10 text-[#EFECE6]"
+                            : "border-[#141414]/15 bg-white/60 text-[#141414]"
+                        }`}
+                      >
+                        <span>ALLOWANCE</span>
+                        <span className="font-semibold">
+                          {plan.maxCredits} CREDITS / {CREDIT_RESET_HOURS}H
+                        </span>
+                      </div>
+
+                      <ul className="space-y-2.5">
+                        {plan.features.map((feat) => (
+                          <li key={feat} className="flex items-start gap-2.5 text-xs">
+                            <Check
+                              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                                isFeatured ? "text-emerald-300" : "text-[#6F0D10]"
+                              }`}
+                            />
+                            <span
+                              className={
+                                isFeatured ? "text-[#EFECE6]/90" : "text-[#2B2926]"
+                              }
+                            >
+                              {feat}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="pt-8">
+                      <Link
+                        href={ctaHref}
+                        className={`group w-full inline-flex items-center justify-between px-5 py-3.5 font-mono-label text-[11px] tracking-[0.16em] uppercase transition-colors ${
+                          isFeatured
+                            ? "bg-[#6F0D10] hover:bg-[#891115] text-[#EFECE6]"
+                            : "bg-[#141414] hover:bg-[#6F0D10] text-[#EFECE6]"
+                        }`}
+                      >
+                        <span>
+                          {plan.id === "free"
+                            ? isAuthenticated
+                              ? "OPEN FREE PLAN"
+                              : "START FREE"
+                            : `UPGRADE TO ${plan.name.toUpperCase()}`}
+                        </span>
+                        <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                      </Link>
+                    </div>
+                  </div>
+                </Reveal>
+              );
+            })}
+          </div>
+
+          <p className="font-mono-label text-[10px] tracking-[0.14em] uppercase text-[#5C5953] text-center">
+            ALL PLANS RESET EVERY {CREDIT_RESET_HOURS} HOURS · UPGRADE ALERTS TRIGGER AT 8/8, 20/20 &amp; 30/30 · VERIFIED UPIPAY CHECKOUT
+          </p>
+        </div>
+      </section>
 
       {/* PAGE 20. LET'S CREATE / DUAL IPHONE SHOWCASE & EDITORIAL FOOTER */}
       <footer data-page="20" className="max-w-[1440px] mx-auto px-5 md:px-10 pt-16 pb-12">
