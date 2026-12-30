@@ -37,6 +37,7 @@ export interface FirestoreUser {
   plan_id?: PlanId;
   plan_updated_at?: string | null;
   plan_expires_at?: string | null;
+  credit_limit_override?: number | null;
   credits_remaining: number;
   credits_used: number;
   credits_reset_at?: string | null;
@@ -239,6 +240,14 @@ export interface FirestorePaymentOrder {
   expires_at: string;
 }
 
+export function resolveUserMaxCredits(userData: Partial<FirestoreUser>): number {
+  const override = userData.credit_limit_override;
+  if (typeof override === "number" && Number.isFinite(override) && override >= 1) {
+    return Math.floor(override);
+  }
+  return getPlanCredits(userData.plan_id);
+}
+
 export async function ensureUserDocuments(opts: {
   uid: string;
   email: string;
@@ -272,7 +281,7 @@ export async function ensureUserDocuments(opts: {
   } else {
     const existing = userSnap.data() as Partial<FirestoreUser>;
     const planId = normalizePlanId(existing.plan_id);
-    const maxCredits = getPlanCredits(planId);
+    const maxCredits = resolveUserMaxCredits(existing);
     const quota = evaluateCreditWindow({
       creditsRemaining: existing.credits_remaining,
       creditsResetAt: existing.credits_reset_at ?? null,
@@ -527,7 +536,11 @@ export async function syncUserCreditWindow(
     planExpiresAt = null;
   }
 
-  const maxCredits = getPlanCredits(planId);
+  const maxCredits = resolveUserMaxCredits({
+    ...userData,
+    plan_id: planId,
+    ...(expiredPaidPlan ? { credit_limit_override: null } : {}),
+  });
   const quota = evaluateCreditWindow({
     creditsRemaining: userData.credits_remaining,
     creditsResetAt: userData.credits_reset_at ?? null,
@@ -665,7 +678,7 @@ export async function recordAiUsage(opts: {
     const snap = await tx.get(userRef);
     if (!snap.exists) return 0;
     const data = snap.data() as Partial<FirestoreUser>;
-    const maxCredits = getPlanCredits(data.plan_id);
+    const maxCredits = resolveUserMaxCredits(data);
     const deduction = deductCreditInWindow({
       creditsRemaining: data.credits_remaining,
       creditsResetAt: data.credits_reset_at ?? null,
