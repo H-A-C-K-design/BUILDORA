@@ -1,6 +1,6 @@
 export const MAX_IMAGES_PER_PROMPT = 10;
 export const DEFAULT_IMAGE_PROMPT =
-  "Analyze the attached screenshot(s) carefully and build or fix the application to match every visual and functional detail.";
+  "Analyze the attached homepage/design image carefully, extract its exact color palette, typography mood, layout structure, and visual motifs, and build a richly detailed, responsive, interactive website matching it — expanding cleanly with cohesive below-the-fold sections and micro-interactions.";
 
 const ALLOWED_IMAGE_MIMES = new Set([
   "image/png",

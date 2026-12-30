@@ -118,6 +118,12 @@ import {
   formatFinalAssistantResponse,
 } from "../src/lib/ai/prompt-context.ts";
 import {
+  HOMEPAGE_IMAGE_DETAIL_SKILL,
+  WEB_DESIGN_SKILL_DEFINITIONS,
+  buildWebDesignSkillPrompt,
+  detectWebDesignMode,
+} from "../src/lib/ai/web-design-skills.ts";
+import {
   consumeImagesInWindow,
   evaluateImageQuotaWindow,
   formatImageQuotaExhaustedMessage,
@@ -947,6 +953,77 @@ test("Prompt context preserves old conversation turns, prioritizes mentioned fil
   assert.equal(formatted.includes("`src/App.tsx`"), true);
   assert.equal(formatted.includes("Compiled cleanly (3 files)."), true);
   assert.equal(formatted.includes("0 findings."), true);
+});
+
+test("Web design skills engine activates homepage image detailing, error debugging, greenfield, and refinement modes", () => {
+  assert.equal(WEB_DESIGN_SKILL_DEFINITIONS.length, 8);
+  assert.equal(
+    WEB_DESIGN_SKILL_DEFINITIONS.every((s) => s.id && s.title && s.directive.length > 40),
+    true
+  );
+
+  // Uploaded homepage image -> full homepage visual reconstruction + detailing
+  const imgMode = detectWebDesignMode({
+    prompt: "",
+    hasImages: true,
+    isFollowUp: false,
+    existingFileCount: 0,
+  });
+  assert.equal(imgMode.mode, "homepage_image_detail");
+  assert.equal(imgMode.activeSkills.length, 8);
+  assert.equal(imgMode.badgeLabel.includes("Homepage Image Detailing"), true);
+
+  const imgBuilderPrompt = buildWebDesignSkillPrompt({
+    mode: imgMode.mode,
+    role: "builder",
+  });
+  assert.equal(imgBuilderPrompt.includes(HOMEPAGE_IMAGE_DETAIL_SKILL), true);
+  assert.equal(imgBuilderPrompt.includes("BELOW-THE-FOLD EXPANSION"), true);
+  assert.equal(imgBuilderPrompt.includes("Design Details Extracted"), true);
+
+  const imgPlannerPrompt = buildWebDesignSkillPrompt({
+    mode: imgMode.mode,
+    role: "planner",
+  });
+  assert.equal(imgPlannerPrompt.includes("spacingAndGrid"), true);
+  assert.equal(imgPlannerPrompt.includes("sectionBlueprints"), true);
+
+  // Error screenshot without design intent -> focused regression-guarded fix
+  const errMode = detectWebDesignMode({
+    prompt: "fix this console error please",
+    hasImages: true,
+    isFollowUp: true,
+    existingFileCount: 5,
+  });
+  assert.equal(errMode.mode, "error_screenshot_fix");
+  assert.equal(
+    buildWebDesignSkillPrompt({ mode: errMode.mode, role: "builder" }).includes(
+      "WEB DESIGN REGRESSION GUARD"
+    ),
+    true
+  );
+
+  // Greenfield without image
+  assert.equal(
+    detectWebDesignMode({
+      prompt: "Build a SaaS pricing page",
+      hasImages: false,
+      isFollowUp: false,
+      existingFileCount: 0,
+    }).mode,
+    "web_design_greenfield"
+  );
+
+  // Follow-up modification without image
+  assert.equal(
+    detectWebDesignMode({
+      prompt: "Change navbar background to dark blue",
+      hasImages: false,
+      isFollowUp: true,
+      existingFileCount: 4,
+    }).mode,
+    "web_design_refinement"
+  );
 });
 
 test("Code repair helpers group errors, discover siblings, extract clean code, and build auto-fix prompt", () => {

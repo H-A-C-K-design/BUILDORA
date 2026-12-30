@@ -26,6 +26,7 @@ import {
   processImageFileForPrompt,
   type AttachmentPayload,
 } from "@/lib/image-attachments";
+import { detectWebDesignMode } from "@/lib/ai/web-design-skills";
 import {
   formatImageQuotaExhaustedMessage,
   MAX_WINDOW_IMAGES,
@@ -441,16 +442,32 @@ export default function DashboardOverviewPage() {
                     compact
                   />
 
+                  {quickAttachments.some(isImageAttachment) && (
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-[#0D343E]/10 text-[#0D343E] px-2.5 py-1 text-[10px] font-medium">
+                      <Sparkles className="w-3 h-3 shrink-0" />
+                      <span>
+                        {
+                          detectWebDesignMode({
+                            prompt: quickPrompt,
+                            hasImages: true,
+                            isFollowUp: false,
+                            existingFileCount: 0,
+                          }).badgeLabel
+                        }
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <label
                         className={`inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] px-3 py-1.5 text-[11px] font-medium text-[#374151] transition-colors ${
                           imagesRemaining <= 0 ? "opacity-45 cursor-not-allowed" : "cursor-pointer"
                         }`}
-                        title="Upload or paste screenshots (max 10 images; resets 16h after reaching 0)"
+                        title="Upload or paste a homepage image for detailed Web Design recreation (max 10 images; resets 16h after reaching 0)"
                       >
                         <ImageIcon className="w-3 h-3" />
-                        <span>Screenshot</span>
+                        <span>Homepage Image</span>
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp,image/gif"

@@ -39,6 +39,10 @@ import {
   formatFinalAssistantResponse,
   type ConversationMessageLike,
 } from "@/lib/ai/prompt-context";
+import {
+  buildWebDesignSkillPrompt,
+  detectWebDesignMode,
+} from "@/lib/ai/web-design-skills";
 import { isImageAttachment } from "@/lib/image-attachments";
 import {
   buildRepairPrompt,
@@ -298,6 +302,20 @@ export async function* orchestrateBuildWorkflow(opts: {
   const existingFilesContext = buildWorkspaceFilesContext(existingFiles, opts.prompt);
   const imageAttachmentCount = (opts.attachments ?? []).filter((a) => isImageAttachment(a)).length;
   const hasImageAttachments = imageAttachmentCount > 0;
+  const designMode = detectWebDesignMode({
+    prompt: opts.prompt,
+    hasImages: hasImageAttachments,
+    isFollowUp,
+    existingFileCount: existingFiles.length,
+  });
+  const plannerWebDesignSkill = buildWebDesignSkillPrompt({
+    mode: designMode.mode,
+    role: "planner",
+  });
+  const builderWebDesignSkill = buildWebDesignSkillPrompt({
+    mode: designMode.mode,
+    role: "builder",
+  });
   const requestedNorm = normalizeModelId(opts.requestedModel || project.preferred_model);
   let activeModel =
     requestedNorm.provider === "gemini" ? requestedNorm.model : GEMINI_DEFAULT_MODEL;
@@ -335,7 +353,12 @@ export async function* orchestrateBuildWorkflow(opts: {
       data: {
         agent: "Planner",
         status: "running",
-        summary: "Analyzing requirements and planning architecture...",
+        summary:
+          designMode.mode === "homepage_image_detail"
+            ? "Auditing uploaded homepage image, extracting design tokens, and planning detailed sections..."
+            : "Analyzing requirements and planning architecture...",
+        designMode: designMode.mode,
+        designBadge: designMode.badgeLabel,
       },
     };
 
@@ -344,13 +367,19 @@ export async function* orchestrateBuildWorkflow(opts: {
         userId: opts.userId,
         requestedModel: activeModel,
         systemInstruction: hasImageAttachments
-          ? `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${SCREENSHOT_ANALYSIS_RULES}`
-          : ANTIGRAVITY_PLANNER_INSTRUCTION,
+          ? `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${SCREENSHOT_ANALYSIS_RULES}\n\n${plannerWebDesignSkill}`
+          : `${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${plannerWebDesignSkill}`,
         prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference}, Auth required: ${project.auth_required})
 
 Conversation History (previous prompts & turns to preserve continuity):
 ${conversationHistoryContext}
-${hasImageAttachments ? `\nAttached Screenshots: ${imageAttachmentCount} image(s) attached — inspect every screenshot carefully and capture its exact layout, colors, copy, or visible errors in summary, designSystem, sections, and interactions.\n` : ""}
+${
+  designMode.mode === "homepage_image_detail"
+    ? `\nAttached Homepage / Design Image(s): ${imageAttachmentCount} image(s) attached — perform a thorough pixel-level visual audit. Extract exact approximate hex colors, surface hierarchy, font mood, spacing/grid rhythm, hero focal visual, visible copy, AND plan rich below-the-fold expansion sections + interactive micro-details matching the exact design style.\n`
+    : hasImageAttachments
+    ? `\nAttached Screenshots: ${imageAttachmentCount} image(s) attached — inspect every screenshot carefully and capture its exact layout, colors, copy, or visible errors in summary, designSystem, sections, and interactions.\n`
+    : ""
+}
 Current User Request:
 ${opts.prompt}
 
@@ -368,9 +397,14 @@ ${existingFilesContext}`,
                 palette: { type: "string" },
                 typography: { type: "string" },
                 mood: { type: "string" },
+                spacingAndGrid: { type: "string" },
+                surfaceAndDepth: { type: "string" },
+                heroLayout: { type: "string" },
+                visualMotifs: { type: "string" },
               },
               required: ["palette", "typography", "mood"],
             },
+            sectionBlueprints: { type: "array", items: { type: "string" } },
             sections: { type: "array", items: { type: "string" } },
             interactions: { type: "array", items: { type: "string" } },
             pages: { type: "array", items: { type: "string" } },
@@ -779,7 +813,9 @@ ${
     const systemPrompt = `You are the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
 ${ANTIGRAVITY_BUILDER_STYLE_RULES}
 
-${hasImageAttachments ? `${SCREENSHOT_ANALYSIS_RULES}\n\n` : ""}${WEBSITE_DETAIL_SPEC}
+${hasImageAttachments ? `${SCREENSHOT_ANALYSIS_RULES}\n\n` : ""}${builderWebDesignSkill}
+
+${WEBSITE_DETAIL_SPEC}
 
 CRITICAL TECHNICAL & BUILD RULES:
 - For React/UI applications, ALWAYS output <buildora_file path="src/App.tsx" action="upsert"> FIRST before any other files, and ensure "src/App.tsx" exports a default React component (using React hooks, lucide-react icons, and Tailwind CSS utility classes) so the live sandboxed esbuild preview renders immediately.
@@ -802,7 +838,13 @@ ${conversationHistoryContext}
 
 Current User Request:
 ${opts.prompt}
-${hasImageAttachments ? `\nAttached Screenshots: ${imageAttachmentCount} image(s) attached — analyze every screenshot carefully and faithfully implement or fix what is shown.\n` : ""}
+${
+  designMode.mode === "homepage_image_detail"
+    ? `\nAttached Homepage / Design Image(s): ${imageAttachmentCount} image(s) attached — execute the Homepage Image → High-Detail Production Website Skill: match exact extracted colors, typography, layout ratios, borders, badges, and focal visuals; expand smoothly below the fold with cohesive domain sections; add real inline SVG/CSS visuals (zero broken /images paths); wire every interactive control; and document your design craft under "### Design Details Extracted".\n`
+    : hasImageAttachments
+    ? `\nAttached Screenshots: ${imageAttachmentCount} image(s) attached — analyze every screenshot carefully and faithfully implement or fix what is shown.\n`
+    : ""
+}
 Architecture Plan:
 ${JSON.stringify(activeApprovedPlan ?? plan, null, 2)}
 

@@ -32,6 +32,7 @@ import {
   Maximize2,
   Minimize2,
   Blocks,
+  Sparkles,
   X,
 } from "lucide-react";
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
@@ -54,6 +55,7 @@ import {
   processImageFileForPrompt,
   type AttachmentPayload,
 } from "@/lib/image-attachments";
+import { detectWebDesignMode } from "@/lib/ai/web-design-skills";
 import {
   formatImageQuotaExhaustedMessage,
   MAX_WINDOW_IMAGES,
@@ -1290,7 +1292,7 @@ export default function BuilderWorkspace({
                   className="w-full min-h-[52px] max-h-[160px] text-xs leading-relaxed text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-y overflow-y-auto py-0.5"
                 />
 
-                <div className="pt-1.5 border-t border-[#F3F4F6]">
+                <div className="pt-1.5 border-t border-[#F3F4F6] space-y-1.5">
                   <ImageAttachmentTray
                     attachments={attachments}
                     onRemove={(idx) =>
@@ -1301,6 +1303,21 @@ export default function BuilderWorkspace({
                     nextImageResetAt={imageQuota.nextImageResetAt}
                     compact
                   />
+                  {attachments.some(isImageAttachment) && (
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-[#0D343E]/10 text-[#0D343E] px-2.5 py-0.5 text-[10px] font-medium">
+                      <Sparkles className="w-3 h-3 shrink-0" />
+                      <span>
+                        {
+                          detectWebDesignMode({
+                            prompt: promptInput,
+                            hasImages: true,
+                            isFollowUp: files.length > 0,
+                            existingFileCount: files.length,
+                          }).badgeLabel
+                        }
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
