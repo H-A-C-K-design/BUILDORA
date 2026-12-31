@@ -636,6 +636,44 @@ export default function App() { return <div><Google /><ChartBar2 /><Shield /></d
   assert.equal(out.html.includes("Globe as Google"), true);
   assert.equal(out.html.includes("BarChart2 as ChartBar2"), true);
   assert.equal(out.warnings.length >= 2, true);
+
+  // Regression: repairLucideImports / validateLucideImports must NEVER cross `}` or `;`
+  // from earlier local imports (e.g. ./types or ./data/mockData) into lucide-react!
+  const multiImportFiles = [
+    {
+      path: "src/types.ts",
+      language: "typescript",
+      content: `export type TabType = "overview"; export interface UserSettings { name: string; }`,
+    },
+    {
+      path: "src/data/mockData.ts",
+      language: "typescript",
+      content: `export const initialThreats = ["t1"]; export const initialDevices = ["d1"]; export const initialFirewallLogs = ["l1"];`,
+    },
+    {
+      path: "src/App.tsx",
+      language: "typescript",
+      content: `import React from "react";
+import { TabType, UserSettings } from "./types";
+import {
+  initialThreats,
+  initialDevices,
+  initialFirewallLogs,
+} from "./data/mockData";
+import { Shield, Google } from "lucide-react";
+export default function App() {
+  const t: TabType = "overview";
+  const u: UserSettings = { name: "ok" };
+  return <div><Shield /><Google />{t}{u.name}{initialThreats.length}{initialDevices.length}{initialFirewallLogs.length}</div>;
+}`,
+    },
+  ];
+  assert.equal(validateLucideImports(multiImportFiles).filter((e) => !e.text.includes("Google")).length, 0);
+  const multiBundle = await bundleProjectPreview(multiImportFiles, "MultiImportSafety");
+  assert.equal(multiBundle.success, true, `Multi-import regression failed: ${JSON.stringify(multiBundle.errors)}`);
+  assert.equal(multiBundle.html.includes("Sparkles as initialThreats"), false);
+  assert.equal(multiBundle.html.includes("Sparkles as TabType"), false);
+  assert.equal(multiBundle.html.includes("Globe as Google"), true);
 });
 
 test("Bundler renders vanilla HTML + CSS + reveal JS without mistaking script files for React entry", async () => {

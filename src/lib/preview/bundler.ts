@@ -55,9 +55,13 @@ export function repairLucideImports(source: string): {
   repaired: Array<{ invalid: string; replacement: string }>;
 } {
   const repaired: Array<{ invalid: string; replacement: string }> = [];
-  const importRe = /import\s+(?!type\b)\{([\s\S]*?)\}\s+from\s+(["']lucide-react["'])/g;
+  // Match only a single named import clause without crossing `}` or `;` into earlier imports.
+  const importRe = /\bimport\s+(?!type\b)\{([^};]*)\}\s*from\s+(["']lucide-react["'])/g;
 
   const code = source.replace(importRe, (fullMatch, specBody: string, quoteSpec: string) => {
+    if (/\b(?:import|from)\b/.test(specBody)) {
+      return fullMatch;
+    }
     const parts = specBody.split(",");
     let changed = false;
     const rewritten = parts.map((rawPart) => {
@@ -101,13 +105,14 @@ export function validateLucideImports(
   files: ProjectFileInput[]
 ): Array<{ file: string; line: number; text: string }> {
   const errors: Array<{ file: string; line: number; text: string }> = [];
-  const importRe = /import\s+(?!type\b)\{([\s\S]*?)\}\s+from\s+["']lucide-react["']/g;
+  const importRe = /\bimport\s+(?!type\b)\{([^};]*)\}\s*from\s+["']lucide-react["']/g;
 
   for (const file of files) {
     if (!/\.(tsx|ts|jsx|js)$/.test(file.path)) continue;
     importRe.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = importRe.exec(file.content)) !== null) {
+      if (/\b(?:import|from)\b/.test(m[1] ?? "")) continue;
       const lineNum = file.content.slice(0, m.index).split(/\r?\n/).length;
       const specifiers = (m[1] ?? "").split(",");
       for (const rawSpec of specifiers) {
