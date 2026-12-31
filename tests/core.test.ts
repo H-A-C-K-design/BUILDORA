@@ -1974,3 +1974,54 @@ test("bolt.diy workbench helpers support diff, search, file locking, prompt prof
   assert.equal(bundled.html.includes("buildora:inspector-toggle"), true);
   assert.equal(bundled.html.includes("buildora:element-selected"), true);
 });
+
+test("bundler resolves src/main.tsx relative imports, rejects unresolved local imports, and injects safe tailwind.config theme", async () => {
+  // 1) Entry src/main.tsx with createRoot() must resolve "./App" relative to "src/" (NOT leave it external!)
+  const mainEntry = await bundleProjectPreview(
+    [
+      {
+        path: "tailwind.config.js",
+        language: "javascript",
+        content: `export default { darkMode: "class", theme: { extend: { colors: { cyber: { 900: "#0b0f19" }, accent: "#06b6d4" } } }, plugins: [require("evil")] };`,
+      },
+      {
+        path: "index.html",
+        language: "html",
+        content: `<!doctype html><html lang="en" class="dark"><body><div id="root"></div></body></html>`,
+      },
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `import React from "react"; export default function App() { return <div className="bg-cyber-900 text-accent">SentinelLive</div>; }`,
+      },
+      {
+        path: "src/main.tsx",
+        language: "typescript",
+        content: `import React from "react"; import ReactDOM from "react-dom/client"; import App from "./App"; ReactDOM.createRoot(document.getElementById("root")!).render(<App />);`,
+      },
+    ],
+    "MainEntryCheck"
+  );
+  assert.equal(mainEntry.success, true, `main.tsx bundle failed: ${JSON.stringify(mainEntry.errors)}`);
+  assert.equal(mainEntry.html.includes("SentinelLive"), true);
+  assert.equal(mainEntry.html.includes('from "./App"'), false);
+  assert.equal(mainEntry.html.includes('tailwind.config = {"darkMode":"class"'), true);
+  assert.equal(mainEntry.html.includes("#0b0f19"), true);
+  assert.equal(mainEntry.html.includes("evil"), false);
+  assert.equal(mainEntry.html.includes('class="dark"'), true);
+  assert.equal(mainEntry.html.includes("showFallbackError"), true);
+
+  // 2) Missing local relative import must fail loudly instead of emitting a blank screen
+  const missingLocal = await bundleProjectPreview(
+    [
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `import React from "react"; import { Ghost } from "./DoesNotExist"; export default function App() { return <Ghost />; }`,
+      },
+    ],
+    "MissingLocalCheck"
+  );
+  assert.equal(missingLocal.success, false);
+  assert.equal(missingLocal.errors.some((e) => e.text.includes("Unresolved local import")), true);
+});

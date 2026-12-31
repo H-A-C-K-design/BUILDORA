@@ -384,18 +384,47 @@ function buildErrorBridgeScript(): string {
       var text = String(msg || "") + " " + String(file || "");
       return /MetaMask|chrome-extension:|moz-extension:|safari-extension:|ResizeObserver loop/i.test(text);
     }
+    function showFallbackError(msg) {
+      try {
+        var root = document.getElementById("root");
+        if (!root || root.childNodes.length > 0) return;
+        var box = document.createElement("div");
+        box.setAttribute("data-buildora-boot-error", "true");
+        box.style.cssText = "padding:24px;margin:24px;border-radius:14px;border:1px solid #be123c;background:#fff1f2;color:#881337;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;line-height:1.5;";
+        var title = document.createElement("div");
+        title.style.cssText = "font-weight:700;margin-bottom:8px;font-size:15px;";
+        title.textContent = "Preview Runtime Error";
+        var body = document.createElement("pre");
+        body.style.cssText = "margin:0;white-space:pre-wrap;word-break:break-word;";
+        body.textContent = String(msg || "Unknown runtime error");
+        box.appendChild(title);
+        box.appendChild(body);
+        root.appendChild(box);
+      } catch (_e) {}
+    }
     window.addEventListener("error", function (event) {
+      var target = event.target;
+      if (target && target.tagName === "SCRIPT" && !event.message) {
+        var src = target.src || "inline module";
+        var loadMsg = "Failed to load script module: " + src;
+        if (isExtensionNoise(loadMsg, src)) return;
+        showFallbackError(loadMsg);
+        window.parent && window.parent.postMessage({ type: "buildora:preview-error", message: loadMsg }, "*");
+        return;
+      }
       var msg = event.message || "Runtime error";
       if (isExtensionNoise(msg, event.filename)) return;
+      showFallbackError(msg);
       window.parent && window.parent.postMessage({
         type: "buildora:preview-error",
         message: msg,
         line: event.lineno || 0
       }, "*");
-    });
+    }, true);
     window.addEventListener("unhandledrejection", function (event) {
       var msg = (event.reason && event.reason.message) || String(event.reason || "Unhandled promise rejection");
       if (isExtensionNoise(msg, event.reason && event.reason.stack)) return;
+      showFallbackError(msg);
       window.parent && window.parent.postMessage({
         type: "buildora:preview-error",
         message: msg
@@ -520,6 +549,96 @@ function buildErrorBridgeScript(): string {
   </script>`;
 }
 
+function extractSafeTailwindConfig(
+  files: ProjectFileInput[]
+): Record<string, unknown> | null {
+  const ts = loadTypeScript();
+  if (!ts) return null;
+  const cfgFile = files.find((f) =>
+    /(^|\/)tailwind\.config\.(js|mjs|cjs|ts)$/i.test(normalizePath(f.path))
+  );
+  if (!cfgFile) return null;
+
+  const evalLiteral = (node: import("typescript").Expression, depth = 0): unknown => {
+    if (depth > 8) return undefined;
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      return node.text;
+    }
+    if (ts.isNumericLiteral(node)) {
+      return Number(node.text);
+    }
+    if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
+    if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
+    if (node.kind === ts.SyntaxKind.NullKeyword) return null;
+    if (ts.isArrayLiteralExpression(node)) {
+      const arr: unknown[] = [];
+      for (const el of node.elements) {
+        const val = evalLiteral(el, depth + 1);
+        if (val !== undefined) arr.push(val);
+      }
+      return arr;
+    }
+    if (ts.isObjectLiteralExpression(node)) {
+      const obj: Record<string, unknown> = {};
+      for (const prop of node.properties) {
+        if (!ts.isPropertyAssignment(prop)) continue;
+        const name = ts.isIdentifier(prop.name)
+          ? prop.name.text
+          : ts.isStringLiteral(prop.name) || ts.isNumericLiteral(prop.name)
+          ? prop.name.text
+          : null;
+        if (!name) continue;
+        const val = evalLiteral(prop.initializer, depth + 1);
+        if (val !== undefined) obj[name] = val;
+      }
+      return obj;
+    }
+    if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
+      return evalLiteral(node.expression, depth + 1);
+    }
+    return undefined;
+  };
+
+  try {
+    const sf = ts.createSourceFile(cfgFile.path, cfgFile.content, ts.ScriptTarget.ES2020, true);
+    let rootObj: import("typescript").ObjectLiteralExpression | null = null;
+    for (const stmt of sf.statements) {
+      if (ts.isExportAssignment(stmt) && ts.isObjectLiteralExpression(stmt.expression)) {
+        rootObj = stmt.expression;
+        break;
+      }
+      if (
+        ts.isExpressionStatement(stmt) &&
+        ts.isBinaryExpression(stmt.expression) &&
+        stmt.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isObjectLiteralExpression(stmt.expression.right) &&
+        stmt.expression.left.getText(sf).includes("module.exports")
+      ) {
+        rootObj = stmt.expression.right;
+        break;
+      }
+    }
+    if (!rootObj) return null;
+
+    const safeOut: Record<string, unknown> = {};
+    for (const prop of rootObj.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue;
+      const key = ts.isIdentifier(prop.name)
+        ? prop.name.text
+        : ts.isStringLiteral(prop.name)
+        ? prop.name.text
+        : null;
+      if (key === "darkMode" || key === "theme") {
+        const val = evalLiteral(prop.initializer);
+        if (val !== undefined) safeOut[key] = val;
+      }
+    }
+    return Object.keys(safeOut).length > 0 ? safeOut : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Compiles and bundles real project files from PostgreSQL using esbuild
  * into a self-contained HTML application for sandboxed live execution.
@@ -626,19 +745,24 @@ export async function bundleProjectPreview(
     !entryContent.includes("createRoot(") &&
     !entryContent.includes("ReactDOM.render(");
 
+  // Use the real entry path when mounting directly (e.g. src/main.tsx) so relative
+  // imports like "./App" resolve against "src/" instead of the virtual root!
+  const effectiveEntryId = needsMountWrapper ? virtualBootstrapId : entry;
+
   const bootstrapSource = needsMountWrapper
     ? `import React from "react";
 import { createRoot } from "react-dom/client";
 import * as EntryMod from "./${entry}";
 
+const mod = EntryMod as Record<string, any>;
 const RootComponent =
-  EntryMod.default ||
-  EntryMod.App ||
-  EntryMod.Home ||
-  EntryMod.Page ||
-  EntryMod.Dashboard ||
-  Object.values(EntryMod).find((v) => typeof v === "function" && /^[A-Z]/.test(v.name || "")) ||
-  Object.values(EntryMod).find((v) => typeof v === "function");
+  mod["default"] ||
+  mod["App"] ||
+  mod["Home"] ||
+  mod["Page"] ||
+  mod["Dashboard"] ||
+  Object.values(mod).find((v) => typeof v === "function" && /^[A-Z]/.test(v.name || "")) ||
+  Object.values(mod).find((v) => typeof v === "function");
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   constructor(props: { children: React.ReactNode }) {
@@ -677,8 +801,8 @@ if (RootComponent) {
     name: "buildora-virtual-fs",
     setup(build) {
       build.onResolve({ filter: /.*/ }, (args) => {
-        if (args.path === virtualBootstrapId) {
-          return { path: virtualBootstrapId, namespace: "virtual" };
+        if (args.path === effectiveEntryId) {
+          return { path: effectiveEntryId, namespace: "virtual" };
         }
 
         // Built-in browser shims for Next.js framework imports inside live preview
@@ -730,12 +854,20 @@ if (RootComponent) {
           }
         }
 
-        // Fallback stub for missing css or local helper imports so preview remains inspectable
+        // Fallback stub for missing css files so styling remains inspectable
         if (args.path.endsWith(".css")) {
           return { path: args.path, namespace: "empty-css" };
         }
 
-        return { path: args.path, external: true };
+        // Never silently externalize unresolved local/alias imports — fail loudly so
+        // missing files or bad paths are surfaced and auto-repaired instead of rendering blank!
+        return {
+          errors: [
+            {
+              text: `Unresolved local import "${args.path}" from "${args.importer || entry}". Verify the file exists and its relative path/extension is correct.`,
+            },
+          ],
+        };
       });
 
       build.onLoad({ filter: /.*/, namespace: "shim" }, (args) => {
@@ -876,7 +1008,7 @@ if (RootComponent) {
 
   try {
     const result = await esbuild.build({
-      entryPoints: [virtualBootstrapId],
+      entryPoints: [effectiveEntryId],
       bundle: true,
       write: false,
       format: "esm",
@@ -933,13 +1065,25 @@ if (RootComponent) {
       },
     };
 
+    const tailwindConfigObj = extractSafeTailwindConfig(Array.from(fileMap.values()));
+    const tailwindConfigScript = tailwindConfigObj
+      ? `<script>tailwind.config = ${JSON.stringify(tailwindConfigObj).replace(/</g, "\\u003c")};</script>`
+      : "";
+    const htmlDarkClass =
+      indexHtmlFile && /<html[^>]*\bclass=["'][^"']*\bdark\b/i.test(indexHtmlFile.content)
+        ? ' class="dark"'
+        : tailwindConfigObj?.darkMode === "class"
+        ? ' class="dark"'
+        : "";
+
     const html = `<!DOCTYPE html>
-<html lang="en">
+<html lang="en"${htmlDarkClass}>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(projectName)}</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  ${tailwindConfigScript}
   <script type="importmap">
   ${JSON.stringify(importMap, null, 2)}
   </script>
