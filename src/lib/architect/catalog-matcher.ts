@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { MOTION_TEMPLATES } from "../editor/motion-templates.ts";
+import { MOTION_PACK_ITEMS, type MotionPackItem } from "../editor/motion-packs.ts";
 import type { CatalogAssetRef, ProjectCategory } from "./types.ts";
 
 const CATEGORY_KEYWORDS: Record<ProjectCategory, string[]> = {
@@ -26,6 +27,20 @@ function tokenize(input: string): string[] {
         .filter((w) => w.length >= 2)
     )
   );
+}
+
+function toPackAssetRef(item: MotionPackItem, reason: string): CatalogAssetRef {
+  return {
+    kind: "component",
+    id: item.id,
+    name: item.name,
+    category: `${item.packName} · ${item.category}`,
+    fileName: item.fileName,
+    exportName: item.exportName,
+    bldClassName: item.pack,
+    bldClasses: item.tags,
+    reason,
+  };
 }
 
 function toAssetRef(item: (typeof MOTION_TEMPLATES)[number], reason: string): CatalogAssetRef {
@@ -81,8 +96,25 @@ export function matchBuildoraCatalogForPrompt(opts: {
       )
     );
 
+  const matchedPacks = MOTION_PACK_ITEMS.map((item) => {
+    const hay = `${item.name} ${item.packName} ${item.category} ${item.description} ${item.tags.join(" ")}`.toLowerCase();
+    let score = 0;
+    for (const phrase of bonus) {
+      if (hay.includes(phrase)) score += 5;
+    }
+    for (const tok of tokens) {
+      if (hay.includes(tok)) score += 2;
+    }
+    return { item, score };
+  })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map(({ item }) =>
+      toPackAssetRef(item, `${item.packName}-style interactive component (${item.exportName}).`)
+    );
+
   return {
-    components: [],
+    components: matchedPacks,
     animations: [],
     templates: matched,
   };
@@ -108,11 +140,32 @@ export function resolveCatalogFilesToMaterialize(opts: {
 }): MaterializedCatalogFile[] {
   const idSet = new Set<string>(opts.selectedIds ?? []);
   for (const ref of opts.templates ?? []) idSet.add(ref.id);
+  for (const ref of opts.components ?? []) idSet.add(ref.id);
   if (idSet.size === 0) return [];
 
   const out: MaterializedCatalogFile[] = [];
   const addedPaths = new Set<string>();
   let needsAnimationCss = false;
+  let needsMotionPacksCss = false;
+
+  for (const packItem of MOTION_PACK_ITEMS) {
+    if (!idSet.has(packItem.id)) continue;
+    if (packItem.code.includes("motion-packs.css")) {
+      needsMotionPacksCss = true;
+    }
+    if (addedPaths.has(packItem.fileName)) continue;
+    addedPaths.add(packItem.fileName);
+    out.push({
+      path: packItem.fileName,
+      language: "typescript",
+      content: packItem.code,
+      exportName: packItem.exportName,
+      assetRef: toPackAssetRef(
+        packItem,
+        `Imported ${packItem.packName}-style component (${packItem.exportName}).`
+      ),
+    });
+  }
 
   for (const tpl of MOTION_TEMPLATES) {
     if (!idSet.has(tpl.id)) continue;
@@ -135,6 +188,17 @@ export function resolveCatalogFilesToMaterialize(opts: {
     });
   }
 
+  if (needsMotionPacksCss) {
+    const mpCssPath = path.resolve("src/styles/motion-packs.css");
+    if (fs.existsSync(mpCssPath)) {
+      out.unshift({
+        path: "src/styles/motion-packs.css",
+        language: "css",
+        content: fs.readFileSync(mpCssPath, "utf8"),
+      });
+    }
+  }
+
   if (needsAnimationCss) {
     const cssPath = path.resolve("src/lib/editor/animations/buildora-animations.css");
     if (fs.existsSync(cssPath)) {
@@ -151,6 +215,10 @@ export function resolveCatalogFilesToMaterialize(opts: {
 }
 
 export function lookupCatalogAssetById(id: string): CatalogAssetRef | null {
+  const packItem = MOTION_PACK_ITEMS.find((p) => p.id === id);
+  if (packItem) {
+    return toPackAssetRef(packItem, `${packItem.packName}-style (${packItem.category}).`);
+  }
   const tpl = MOTION_TEMPLATES.find((t) => t.id === id);
   if (!tpl) return null;
   return toAssetRef(tpl, `Motion Template #${tpl.number} (${tpl.referenceSite}).`);
@@ -159,6 +227,20 @@ export function lookupCatalogAssetById(id: string): CatalogAssetRef | null {
 export function searchBuildoraCatalog(query: string, limit = 24): CatalogAssetRef[] {
   const q = query.trim().toLowerCase().replace(/^#/, "");
   const out: CatalogAssetRef[] = [];
+
+  for (const p of MOTION_PACK_ITEMS) {
+    if (
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      p.packName.toLowerCase().includes(q) ||
+      p.category.toLowerCase().includes(q) ||
+      p.exportName.toLowerCase().includes(q) ||
+      p.tags.some((t) => t.includes(q))
+    ) {
+      out.push(toPackAssetRef(p, `${p.packName} · ${p.category} · ${p.exportName}`));
+      if (out.length >= limit) return out;
+    }
+  }
 
   for (const t of MOTION_TEMPLATES) {
     if (
@@ -180,12 +262,18 @@ export function searchBuildoraCatalog(query: string, limit = 24): CatalogAssetRe
 export function buildCatalogImportContext(assets: MaterializedCatalogFile[]): string {
   const templates = assets.filter((a) => a.path.endsWith(".tsx") && a.assetRef);
   const hasCss = assets.some((a) => a.path === "src/styles/buildora-animations.css");
-  if (templates.length === 0 && !hasCss) return "";
+  const hasMotionPackCss = assets.some((a) => a.path === "src/styles/motion-packs.css");
+  if (templates.length === 0 && !hasCss && !hasMotionPackCss) return "";
 
   const lines: string[] = [
-    "BUILDORA MOTION TEMPLATES ALREADY IMPORTED INTO THIS PROJECT WORKSPACE:",
-    "You MUST genuinely import and use these pre-materialized Buildora motion templates and keyframes inside `src/App.tsx` (or relevant section components):",
+    "BUILDORA MOTION PACKS (REACT BITS / MAGIC UI / ANIMATE UI) & TEMPLATES ALREADY IMPORTED INTO THIS PROJECT:",
+    "You MUST genuinely import and use these pre-materialized interactive components and keyframes inside `src/App.tsx` (or relevant section components):",
   ];
+  if (hasMotionPackCss) {
+    lines.push(
+      `- \`src/styles/motion-packs.css\` -> import \`./styles/motion-packs.css\` in \`src/App.tsx\` to enable all Motion Pack animations.`
+    );
+  }
   if (hasCss) {
     lines.push(
       `- \`src/styles/buildora-animations.css\` -> import \`./styles/buildora-animations.css\` in \`src/App.tsx\` to enable all 500 \`.bld-*\` animation keyframes.`
@@ -195,9 +283,9 @@ export function buildCatalogImportContext(assets: MaterializedCatalogFile[]): st
     const ref = file.assetRef!;
     const relImport = `./${file.path.replace(/^src\//, "").replace(/\.tsx$/, "")}`;
     lines.push(
-      `- **${ref.name}** (${ref.category}) -> \`import { ${ref.exportName} } from "${relImport}";\` (uses \`.${ref.bldClassName}\`)`
+      `- **${ref.name}** (${ref.category}) -> \`import { ${ref.exportName} } from "${relImport}";\``
     );
   }
-  lines.push("Preserve every imported motion template file unless customization is explicitly requested.");
+  lines.push("Preserve every imported motion component file unless customization is explicitly requested.");
   return lines.join("\n");
 }

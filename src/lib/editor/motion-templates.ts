@@ -21,8 +21,14 @@ export const INSPIRATION_SITES: InspirationSite[] = [
   {
     id: "magicui",
     name: "Magic UI",
-    url: "https://magicui.design/",
-    focus: "SaaS hero sections, marquees, beams & animated cards",
+    url: "https://github.com/magicuidesign/magicui",
+    focus: "SaaS hero sections, marquees, border beams, meteors & orbiting rings",
+  },
+  {
+    id: "animateui",
+    name: "Animate UI",
+    url: "https://github.com/imskyleen/animate-ui",
+    focus: "Animated UI primitives, sliding tabs, switches, accordions & docks",
   },
   {
     id: "aceternity",
@@ -33,8 +39,8 @@ export const INSPIRATION_SITES: InspirationSite[] = [
   {
     id: "reactbits",
     name: "React Bits",
-    url: "https://reactbits.dev/",
-    focus: "Kinetic text reveals, micro-interactions & smooth motion",
+    url: "https://github.com/DavidHDev/react-bits",
+    focus: "Kinetic text reveals, spotlight/3D cards, magnets, sparks & aurora",
   },
   {
     id: "uiverse",

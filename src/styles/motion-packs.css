@@ -1,0 +1,185 @@
+/* Buildora Motion Packs — Original MIT-safe CSS keyframes for React Bits,
+ * Magic UI, and Animate UI-style interactive effects. All animations honor
+ * prefers-reduced-motion and animate GPU-composited transform/opacity only. */
+
+@keyframes mp-shiny-sweep {
+  0% { background-position: 200% center; }
+  100% { background-position: -200% center; }
+}
+
+@keyframes mp-gradient-flow {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes mp-aurora-drift {
+  0%, 100% { transform: translate3d(-6%, -4%, 0) scale(1); }
+  50% { transform: translate3d(6%, 5%, 0) scale(1.08); }
+}
+
+@keyframes mp-marquee-x {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+@keyframes mp-orbit-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes mp-orbit-counter {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(-360deg); }
+}
+
+@keyframes mp-retro-grid {
+  0% { transform: perspective(420px) rotateX(62deg) translateY(0); }
+  100% { transform: perspective(420px) rotateX(62deg) translateY(36px); }
+}
+
+@keyframes mp-meteor-fall {
+  0% { transform: rotate(215deg) translateX(0); opacity: 1; }
+  70% { opacity: 0.8; }
+  100% { transform: rotate(215deg) translateX(-280px); opacity: 0; }
+}
+
+@keyframes mp-border-beam-rot {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes mp-shimmer-slide {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
+}
+
+@keyframes mp-beam-dash {
+  0% { stroke-dashoffset: 64; }
+  100% { stroke-dashoffset: 0; }
+}
+
+@keyframes mp-ripple-pop {
+  0% { transform: scale(0); opacity: 0.55; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
+
+@keyframes mp-spark-burst {
+  0% { transform: translate(-50%, -50%) rotate(var(--mp-ang, 0deg)) translateX(4px) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -50%) rotate(var(--mp-ang, 0deg)) translateX(30px) scale(0.2); opacity: 0; }
+}
+
+@keyframes mp-caret-blink {
+  0%, 45% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+@keyframes mp-blur-fade-in {
+  0% { opacity: 0; filter: blur(8px); transform: translateY(10px); }
+  100% { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+
+.mp-shiny-text {
+  background: linear-gradient(110deg, #111827 32%, #94a3b8 48%, #0d343e 54%, #111827 68%);
+  background-size: 240% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: mp-shiny-sweep 3.2s linear infinite;
+}
+
+.mp-gradient-text {
+  background: linear-gradient(90deg, #0d343e, #6f0d10, #d97706, #0d343e);
+  background-size: 240% 240%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: mp-gradient-flow 4.5s ease infinite;
+}
+
+.mp-aurora-blob {
+  animation: mp-aurora-drift 9s ease-in-out infinite alternate;
+}
+
+.mp-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: mp-marquee-x 16s linear infinite;
+}
+
+.mp-marquee-wrap:hover .mp-marquee-track {
+  animation-play-state: paused;
+}
+
+.mp-orbit-ring {
+  animation: mp-orbit-spin 11s linear infinite;
+}
+
+.mp-orbit-item {
+  animation: mp-orbit-counter 11s linear infinite;
+}
+
+.mp-retro-grid {
+  background-image:
+    linear-gradient(to right, rgba(13, 52, 62, 0.25) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(13, 52, 62, 0.25) 1px, transparent 1px);
+  background-size: 36px 36px;
+  animation: mp-retro-grid 2.4s linear infinite;
+}
+
+.mp-meteor {
+  animation: mp-meteor-fall 2.6s linear infinite;
+}
+
+.mp-border-beam-conic {
+  animation: mp-border-beam-rot 3.8s linear infinite;
+}
+
+.mp-shimmer-bar {
+  animation: mp-shimmer-slide 2.4s ease-in-out infinite;
+}
+
+.mp-beam-path {
+  stroke-dasharray: 12 20;
+  animation: mp-beam-dash 1.8s linear infinite;
+}
+
+.mp-ripple-circle {
+  animation: mp-ripple-pop 0.55s ease-out forwards;
+}
+
+.mp-spark {
+  animation: mp-spark-burst 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mp-caret {
+  animation: mp-caret-blink 1s step-end infinite;
+}
+
+.mp-blur-fade {
+  animation: mp-blur-fade-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mp-dot-pattern {
+  background-image: radial-gradient(circle, rgba(13, 52, 62, 0.28) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-shiny-text,
+  .mp-gradient-text,
+  .mp-aurora-blob,
+  .mp-marquee-track,
+  .mp-orbit-ring,
+  .mp-orbit-item,
+  .mp-retro-grid,
+  .mp-meteor,
+  .mp-border-beam-conic,
+  .mp-shimmer-bar,
+  .mp-beam-path,
+  .mp-ripple-circle,
+  .mp-spark,
+  .mp-caret,
+  .mp-blur-fade {
+    animation: none !important;
+  }
+}

@@ -21,12 +21,24 @@ import {
   type MotionTemplateCategory,
   type MotionTemplateItem,
 } from "@/lib/editor/motion-templates";
+import {
+  MOTION_PACK_ITEMS,
+  MOTION_PACK_META,
+  type MotionPackId,
+  type MotionPackItem,
+} from "@/lib/editor/motion-packs";
 import MotionTemplatePreview from "@/components/dashboard/MotionTemplatePreview";
+import MotionPackLivePreview from "@/components/dashboard/MotionPackLivePreview";
 import "@/lib/editor/animations/buildora-animations.css";
+import "@/styles/motion-packs.css";
 
 const PAGE_SIZE = 24;
 
 export default function ComponentsCatalogClient() {
+  const [libraryTab, setLibraryTab] = useState<"packs" | "templates">("packs");
+  const [packFilter, setPackFilter] = useState<"all" | MotionPackId>("all");
+  const [activePackItem, setActivePackItem] = useState<MotionPackItem | null>(null);
+  const [packReplayMap, setPackReplayMap] = useState<Record<string, number>>({});
   const [category, setCategory] = useState<MotionTemplateCategory>("All");
   const [siteFilter, setSiteFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
@@ -40,13 +52,32 @@ export default function ComponentsCatalogClient() {
   const [modalReplayKey, setModalReplayKey] = useState(0);
 
   useEffect(() => {
-    if (!activeTpl) return;
+    if (!activeTpl && !activePackItem) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setActiveTpl(null);
+      if (e.key === "Escape") {
+        setActiveTpl(null);
+        setActivePackItem(null);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTpl]);
+  }, [activeTpl, activePackItem]);
+
+  const filteredPackItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return MOTION_PACK_ITEMS.filter((item) => {
+      if (packFilter !== "all" && item.pack !== packFilter) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.packName.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.exportName.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.tags.some((t) => t.includes(q))
+      );
+    });
+  }, [packFilter, query]);
 
   const categoryCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -102,13 +133,14 @@ export default function ComponentsCatalogClient() {
         <div className="space-y-1">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] flex items-center gap-1.5">
             <LayoutTemplate className="w-3.5 h-3.5 text-[#111827]" />
-            {MOTION_TEMPLATES.length} Motion Templates · {INSPIRATION_SITES.length} Inspiration Sites
+            {MOTION_PACK_ITEMS.length} Live Motion Pack Components · {MOTION_TEMPLATES.length} Templates
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#111827]">
-            Motion Templates &amp; Animations
+            Motion Packs &amp; Templates
           </h1>
           <p className="text-xs text-[#6B7280]">
-            500 original React + Tailwind + `.bld-*` motion templates powered by Buildora&apos;s keyframe library, paired with curated external links to leading motion &amp; UI inspiration sites.
+            Original interactive React + CSS components inspired by{" "}
+            <strong>React Bits</strong>, <strong>Magic UI</strong>, and <strong>Animate UI</strong>, plus Buildora&apos;s 500 <code>.bld-*</code> motion templates.
           </p>
         </div>
 
@@ -121,12 +153,183 @@ export default function ComponentsCatalogClient() {
               setQuery(e.target.value);
               setVisibleCount(PAGE_SIZE);
             }}
-            placeholder="Search template, bld-*, site, or #..."
+            placeholder={
+              libraryTab === "packs"
+                ? "Search React Bits, Magic UI, Animate UI..."
+                : "Search template, bld-*, site, or #..."
+            }
             className="w-full rounded-full bg-white border border-[#E5E7EB] pl-9 pr-4 py-2 text-xs text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#9CA3AF]"
           />
         </div>
       </div>
 
+      {/* Primary View Switcher: 36 Live Motion Pack Components vs 500 Motion Templates */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setLibraryTab("packs")}
+          className={`px-4 py-2 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+            libraryTab === "packs"
+              ? "bg-[#111827] text-white border-[#111827]"
+              : "bg-white text-[#4B5563] border-[#E5E7EB] hover:text-[#111827]"
+          }`}
+        >
+          React Bits · Magic UI · Animate UI ({MOTION_PACK_ITEMS.length} Live)
+        </button>
+        <button
+          type="button"
+          onClick={() => setLibraryTab("templates")}
+          className={`px-4 py-2 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+            libraryTab === "templates"
+              ? "bg-[#111827] text-white border-[#111827]"
+              : "bg-white text-[#4B5563] border-[#E5E7EB] hover:text-[#111827]"
+          }`}
+        >
+          500 Motion Templates
+        </button>
+      </div>
+
+      {libraryTab === "packs" ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {MOTION_PACK_META.map((meta) => {
+              const active = packFilter === meta.id;
+              return (
+                <div
+                  key={meta.id}
+                  onClick={() => setPackFilter(active ? "all" : meta.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setPackFilter(active ? "all" : meta.id);
+                    }
+                  }}
+                  className={`rounded-2xl border p-4 cursor-pointer transition-all space-y-1.5 ${
+                    active
+                      ? "bg-[#111827] text-white border-[#111827] shadow-md"
+                      : "bg-white text-[#111827] border-[#E5E7EB] hover:border-[#9CA3AF]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold">{meta.name}</span>
+                    <a
+                      href={meta.repoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className={`inline-flex items-center gap-1 text-[10px] font-medium underline ${
+                        active ? "text-amber-300" : "text-[#0D343E]"
+                      }`}
+                    >
+                      GitHub
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  </div>
+                  <p className={`text-[11px] leading-relaxed ${active ? "text-white/80" : "text-[#6B7280]"}`}>
+                    {meta.tagline}
+                  </p>
+                  <p className={`text-[10px] ${active ? "text-white/60" : "text-[#9CA3AF]"}`}>
+                    12 interactive components · {meta.license}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-[#6B7280]">
+            <span>
+              Showing {filteredPackItems.length} of {MOTION_PACK_ITEMS.length} live interactive components
+            </span>
+            {packFilter !== "all" && (
+              <button
+                type="button"
+                onClick={() => setPackFilter("all")}
+                className="text-[#0D343E] font-medium underline cursor-pointer"
+              >
+                Show All 3 Packs
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredPackItems.map((item) => (
+              <article
+                key={item.id}
+                className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden flex flex-col justify-between hover:shadow-md transition-shadow"
+              >
+                <div className="h-32 bg-[#F9FAFB] border-b border-[#E5E7EB] px-4 flex items-center justify-center relative overflow-hidden">
+                  <MotionPackLivePreview id={item.id} replayKey={packReplayMap[item.id] ?? 0} />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPackReplayMap((prev) => ({
+                        ...prev,
+                        [item.id]: (prev[item.id] ?? 0) + 1,
+                      }))
+                    }
+                    title="Replay animation"
+                    aria-label={`Replay ${item.name}`}
+                    className="absolute top-2 right-2 p-1.5 rounded-full bg-white/90 border border-[#E5E7EB] text-[#4B5563] hover:text-[#111827] cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                </div>
+                <div className="p-3.5 space-y-2.5 flex-1 flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider">
+                      <span className="text-[#0D343E]">{item.packName}</span>
+                      <span className="text-[#9CA3AF]">{item.category}</span>
+                    </div>
+                    <h3 className="text-xs font-semibold text-[#111827]">{item.name}</h3>
+                    <p className="text-[11px] text-[#6B7280] leading-relaxed">{item.description}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void copyText(item.code, item.id, setCopiedId)}
+                      className="flex-1 inline-flex items-center justify-center gap-1 rounded-full bg-[#111827] hover:bg-[#1F2937] text-white py-1.5 px-2.5 text-[10px] font-semibold cursor-pointer"
+                    >
+                      {copiedId === item.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedId === item.id ? "Copied TSX" : "Copy TSX"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(
+                          `Import the "${item.name}" (${item.packName}-style) component as ${item.fileName} (export { ${item.exportName} }) along with src/styles/motion-packs.css and integrate it into the website.`,
+                          item.id,
+                          setCopiedPromptId
+                        )
+                      }
+                      title="Copy AI Studio prompt"
+                      aria-label={`Copy AI prompt for ${item.name}`}
+                      className="inline-flex items-center justify-center rounded-full border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] text-[#111827] py-1.5 px-2 cursor-pointer"
+                    >
+                      {copiedPromptId === item.id ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Sparkles className="w-3 h-3" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActivePackItem(item)}
+                      title="Inspect TSX code"
+                      aria-label={`Inspect ${item.name}`}
+                      className="inline-flex items-center justify-center rounded-full border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] text-[#111827] py-1.5 px-2 cursor-pointer"
+                    >
+                      <Code2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Inspiration Sites Directory + Animation Library Downloads */}
       <div className="rounded-2xl bg-white border border-[#E5E7EB] p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -400,6 +603,68 @@ export default function ComponentsCatalogClient() {
           >
             Load More ({remaining} remaining)
           </button>
+        </div>
+      )}
+      </>
+      )}
+
+      {/* Motion Pack Code Preview Modal */}
+      {activePackItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setActivePackItem(null)}
+        >
+          <div
+            className="w-full max-w-3xl max-h-[88dvh] rounded-3xl bg-white border border-[#E5E7EB] shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                  {activePackItem.packName} · {activePackItem.category}
+                </p>
+                <h3 className="text-sm font-semibold text-[#111827] truncate">
+                  {activePackItem.name}
+                </h3>
+                <p className="text-[11px] font-mono text-[#6B7280] truncate">
+                  {activePackItem.fileName} (export {activePackItem.exportName})
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={activePackItem.repoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-[#0D343E]/25 bg-[#0D343E]/5 px-3 py-1.5 text-[11px] font-semibold text-[#0D343E]"
+                >
+                  Repo
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void copyText(activePackItem.code, activePackItem.id, setCopiedId)}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#111827] text-white px-3 py-1.5 text-[11px] font-medium cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  {copiedId === activePackItem.id ? "Copied" : "Copy TSX"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePackItem(null)}
+                  aria-label="Close component preview"
+                  className="p-1.5 rounded-full border border-[#E5E7EB] hover:bg-[#F3F4F6] text-[#4B5563] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="h-44 bg-[#F9FAFB] border-b border-[#E5E7EB] px-6 flex items-center justify-center overflow-hidden">
+              <MotionPackLivePreview id={activePackItem.id} replayKey={packReplayMap[activePackItem.id] ?? 0} />
+            </div>
+            <pre className="flex-1 overflow-auto bg-[#0F172A] text-slate-100 p-5 text-xs font-mono leading-relaxed">
+              <code>{activePackItem.code}</code>
+            </pre>
+          </div>
         </div>
       )}
 

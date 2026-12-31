@@ -50,7 +50,7 @@ export default function ChatComponentPicker({
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#111827]">
           <LayoutTemplate className="w-3.5 h-3.5 text-[#0D343E]" />
-          Import Motion Templates (500)
+          Import Motion Packs (36) &amp; Templates (500)
         </span>
         <button
           type="button"
@@ -68,7 +68,7 @@ export default function ChatComponentPicker({
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search 500 motion templates, bld-*, or site..."
+          placeholder="Search React Bits, Magic UI, Animate UI, or 500 templates..."
           className="w-full rounded-full border border-[#E5E7EB] bg-[#F9FAFB] pl-7 pr-3 py-1.5 text-[11px] text-[#111827] focus:outline-none focus:border-[#0D343E]"
         />
       </div>

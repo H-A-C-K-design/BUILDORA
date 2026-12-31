@@ -63,6 +63,10 @@ import {
   MOTION_TEMPLATES,
 } from "../src/lib/editor/motion-templates.ts";
 import {
+  MOTION_PACK_ITEMS,
+  MOTION_PACK_META,
+} from "../src/lib/editor/motion-packs.ts";
+import {
   buildBaseMonacoExtraLibs,
   collectExtraPackageDeclarations,
   getMonacoLanguage,
@@ -1481,7 +1485,19 @@ test("500-animation catalog covers 25 categories x 20 effects with valid lucide 
 test("500 multi-site motion templates cover 25 categories x 20 effects with valid lucide icons, esbuild TSX, and keyframes", async () => {
   assert.equal(MOTION_TEMPLATES.length, 500);
   assert.equal(MOTION_TEMPLATE_CATEGORIES.length, 26);
-  assert.equal(INSPIRATION_SITES.length, 7);
+  assert.equal(INSPIRATION_SITES.length, 8);
+  assert.equal(
+    INSPIRATION_SITES.some((s) => s.url === "https://github.com/DavidHDev/react-bits"),
+    true
+  );
+  assert.equal(
+    INSPIRATION_SITES.some((s) => s.url === "https://github.com/magicuidesign/magicui"),
+    true
+  );
+  assert.equal(
+    INSPIRATION_SITES.some((s) => s.url === "https://github.com/imskyleen/animate-ui"),
+    true
+  );
   assert.equal(JITTER_TEMPLATES_URL, "https://jitter.video/templates/");
 
   const validSiteUrls = new Set(INSPIRATION_SITES.map((s) => s.url));
@@ -1508,7 +1524,7 @@ test("500 multi-site motion templates cover 25 categories x 20 effects with vali
   for (const cat of MOTION_TEMPLATE_CATEGORIES.slice(1)) {
     assert.equal(counts.get(cat), 20, `Expected 20 templates in ${cat}`);
   }
-  assert.equal(usedSiteIds.size, INSPIRATION_SITES.length, "Expected all 7 inspiration sites to be represented");
+  assert.equal(usedSiteIds.size >= 7, true, "Expected all 7 template inspiration sites to be represented");
 
   const lucideErrors = validateLucideImports(
     MOTION_TEMPLATES.flatMap((item) => [
@@ -1737,7 +1753,7 @@ test("Intelligent Conversational Website Engine passes all 7 acceptance scenario
 
   // Catalog matching + real Motion Template materialization compiles cleanly with esbuild!
   const matched = matchBuildoraCatalogForPrompt({ prompt: t2Prompt, category: "E-commerce" });
-  assert.equal(matched.components.length, 0);
+  assert.equal(matched.components.length >= 1, true);
   assert.equal(matched.animations.length, 0);
   assert.equal(matched.templates.length >= 1, true);
 
@@ -1752,7 +1768,7 @@ test("Intelligent Conversational Website Engine passes all 7 acceptance scenario
     true
   );
   const importCtx = buildCatalogImportContext(materialized);
-  assert.equal(importCtx.includes("BUILDORA MOTION TEMPLATES ALREADY IMPORTED"), true);
+  assert.equal(importCtx.includes("BUILDORA MOTION PACKS"), true);
 
   const tplFile = materialized.find((f) => f.assetRef?.kind === "template");
   assert.ok(tplFile);
@@ -1780,4 +1796,63 @@ export default function App() {
   );
   assert.equal(bundle.success, true, `Catalog import bundle failed: ${JSON.stringify(bundle.errors)}`);
   assert.equal(bundle.html.includes("bld-"), true);
+});
+
+test("React Bits, Magic UI, and Animate UI motion packs provide 36 valid esbuild-compiled interactive components", async () => {
+  assert.equal(MOTION_PACK_META.length, 3);
+  assert.equal(MOTION_PACK_ITEMS.length, 36);
+  for (const packId of ["reactbits", "magicui", "animateui"] as const) {
+    assert.equal(MOTION_PACK_ITEMS.filter((i) => i.pack === packId).length, 12);
+  }
+
+  const lucideErrors = validateLucideImports(
+    MOTION_PACK_ITEMS.map((item) => ({
+      path: item.fileName,
+      language: "typescript",
+      content: item.code,
+    }))
+  );
+  assert.equal(lucideErrors.length, 0, `Invalid lucide icons in motion packs: ${JSON.stringify(lucideErrors)}`);
+
+  for (const item of MOTION_PACK_ITEMS) {
+    await esbuild.transform(item.code, {
+      loader: "tsx",
+      sourcefile: item.fileName,
+    });
+  }
+
+  const materialized = resolveCatalogFilesToMaterialize({
+    selectedIds: ["rb-spotlight-card", "mu-border-beam", "au-sliding-tabs"],
+  });
+  assert.equal(materialized.some((f) => f.path === "src/styles/motion-packs.css"), true);
+  assert.equal(materialized.some((f) => f.path === "src/components/motion/SpotlightCard.tsx"), true);
+  assert.equal(materialized.some((f) => f.path === "src/components/motion/BorderBeamCard.tsx"), true);
+  assert.equal(materialized.some((f) => f.path === "src/components/motion/SlidingTabs.tsx"), true);
+
+  const ctx = buildCatalogImportContext(materialized);
+  assert.equal(ctx.includes("src/styles/motion-packs.css"), true);
+  assert.equal(ctx.includes("SpotlightCard"), true);
+  assert.equal(ctx.includes("BorderBeamCard"), true);
+  assert.equal(ctx.includes("SlidingTabs"), true);
+
+  const bundle = await bundleProjectPreview(
+    [
+      ...materialized.map((m) => ({ path: m.path, language: m.language, content: m.content })),
+      {
+        path: "src/App.tsx",
+        language: "typescript",
+        content: `import React from "react";
+import "./styles/motion-packs.css";
+import { SpotlightCard } from "./components/motion/SpotlightCard";
+import { BorderBeamCard } from "./components/motion/BorderBeamCard";
+import { SlidingTabs } from "./components/motion/SlidingTabs";
+export default function App() {
+  return <main><SlidingTabs /><SpotlightCard><BorderBeamCard>Live</BorderBeamCard></SpotlightCard></main>;
+}`,
+      },
+    ],
+    "MotionPacksBundleCheck"
+  );
+  assert.equal(bundle.success, true, `Motion packs bundle failed: ${JSON.stringify(bundle.errors)}`);
+  assert.equal(bundle.html.includes("mp-border-beam-conic"), true);
 });
