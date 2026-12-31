@@ -67,6 +67,16 @@ import {
   MOTION_PACK_META,
 } from "../src/lib/editor/motion-packs.ts";
 import {
+  BOLT_PROMPT_PROFILES,
+  computeLineDiff,
+  detectStarterStack,
+  formatInspectedElementPrompt,
+  getBoltPromptProfile,
+  isFileLocked,
+  normalizeLockedPaths,
+  searchWorkspaceFiles,
+} from "../src/lib/workbench/bolt-features.ts";
+import {
   buildBaseMonacoExtraLibs,
   collectExtraPackageDeclarations,
   getMonacoLanguage,
@@ -1855,4 +1865,74 @@ export default function App() {
   );
   assert.equal(bundle.success, true, `Motion packs bundle failed: ${JSON.stringify(bundle.errors)}`);
   assert.equal(bundle.html.includes("mp-border-beam-conic"), true);
+});
+
+test("bolt.diy workbench helpers support diff, search, file locking, prompt profiles, stack detection, and preview inspector", async () => {
+  // 1) Prompt Library profiles (incl. read-only Discuss mode)
+  assert.equal(BOLT_PROMPT_PROFILES.length, 4);
+  assert.equal(getBoltPromptProfile("standard").editsFiles, true);
+  assert.equal(getBoltPromptProfile("concise").editsFiles, true);
+  assert.equal(getBoltPromptProfile("diligent").editsFiles, true);
+  assert.equal(getBoltPromptProfile("discuss").editsFiles, false);
+  assert.equal(getBoltPromptProfile("unknown").id, "standard");
+
+  // 2) File Locking normalizes relative paths and blocks traversal
+  const locks = normalizeLockedPaths(["/src/App.tsx", "./src\\App.tsx", "../../etc/passwd", "src/index.css"]);
+  assert.deepEqual(locks, ["src/App.tsx", "src/index.css"]);
+  assert.equal(isFileLocked("/src/App.tsx", locks), true);
+  assert.equal(isFileLocked("src/components/Hero.tsx", locks), false);
+  assert.equal(isFileLocked("../src/App.tsx", locks), false);
+
+  // 3) Unified line diff engine
+  const diff = computeLineDiff("line1\nold2\nline3", "line1\nnew2a\nnew2b\nline3");
+  assert.equal(diff.hasChanges, true);
+  assert.equal(diff.removedCount, 1);
+  assert.equal(diff.addedCount, 2);
+  assert.equal(diff.unchangedCount, 2);
+  const sameDiff = computeLineDiff("a\nb", "a\nb");
+  assert.equal(sameDiff.hasChanges, false);
+  assert.equal(sameDiff.unchangedCount, 2);
+
+  // 4) Full-text and regex codebase search
+  const files = [
+    { path: "src/App.tsx", content: "export default function App() {\n  return <Hero title=\"Hello\" />;\n}" },
+    { path: "src/Hero.tsx", content: "export function Hero() { return <h1>hello world</h1>; }" },
+  ];
+  const ci = searchWorkspaceFiles(files, "hello");
+  assert.equal(ci.matches.length, 2);
+  assert.equal(ci.filesMatched, 2);
+  assert.equal(ci.error, null);
+  const cs = searchWorkspaceFiles(files, "Hello", { caseSensitive: true });
+  assert.equal(cs.matches.length, 1);
+  const rx = searchWorkspaceFiles(files, "Hero|App", { useRegex: true });
+  assert.equal(rx.matches.length >= 2, true);
+  const badRx = searchWorkspaceFiles(files, "[unclosed", { useRegex: true });
+  assert.ok(badRx.error);
+
+  // 5) Starter stack detection
+  assert.equal(detectStarterStack([]).id, "empty");
+  assert.equal(detectStarterStack([{ path: "src/App.tsx", content: "className='p-4'" }]).id, "react-tsx");
+  assert.equal(detectStarterStack([{ path: "src/app/layout.tsx" }, { path: "src/app/page.tsx" }]).id, "nextjs");
+  assert.equal(detectStarterStack([{ path: "index.html" }]).id, "static-html");
+
+  // 6) Inspector prompt formatting
+  const ref = formatInspectedElementPrompt({
+    tag: "BUTTON",
+    id: "cta-btn",
+    classes: "bg-black text-white",
+    text: "Start Building",
+    selector: "button#cta-btn",
+  });
+  assert.equal(ref.includes("<button>"), true);
+  assert.equal(ref.includes("#cta-btn"), true);
+  assert.equal(ref.includes("Start Building"), true);
+
+  // 7) Live preview HTML includes inspector postMessage bridge
+  const bundled = await bundleProjectPreview(
+    [{ path: "src/App.tsx", language: "typescript", content: "export default function App(){return <h1>Hi</h1>;}" }],
+    "InspectorCheck"
+  );
+  assert.equal(bundled.success, true);
+  assert.equal(bundled.html.includes("buildora:inspector-toggle"), true);
+  assert.equal(bundled.html.includes("buildora:element-selected"), true);
 });

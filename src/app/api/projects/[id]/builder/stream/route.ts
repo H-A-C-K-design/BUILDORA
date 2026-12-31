@@ -36,6 +36,9 @@ const streamSchema = z.object({
   onlyAgent: z
     .enum(["Planner", "Frontend", "Backend", "Database", "Testing", "Security"])
     .optional(),
+  promptProfile: z
+    .enum(["standard", "concise", "diligent", "discuss"])
+    .optional(),
   selectedCatalogIds: z.array(z.string().max(120)).max(20).optional(),
   attachments: z
     .array(
@@ -154,6 +157,7 @@ export async function POST(
             attachments: sanitizedAttachments,
             previousInteractionId: conv.last_interaction_id,
             onlyAgent: body.onlyAgent as AgentName | undefined,
+            promptProfile: body.promptProfile,
             selectedCatalogIds: body.selectedCatalogIds,
             signal: req.signal,
           })) {

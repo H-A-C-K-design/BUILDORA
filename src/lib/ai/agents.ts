@@ -54,6 +54,12 @@ import {
   validateDependencies,
   validateGeneratedFilePath,
 } from "@/lib/ai/validation-engine";
+import {
+  getBoltPromptProfile,
+  isFileLocked,
+  normalizeLockedPaths,
+  type PromptProfileId,
+} from "@/lib/workbench/bolt-features";
 import { isImageAttachment } from "@/lib/image-attachments";
 import {
   buildRepairPrompt,
@@ -233,6 +239,7 @@ export async function* orchestrateBuildWorkflow(opts: {
   attachments?: MultimodalAttachment[];
   previousInteractionId?: string | null;
   onlyAgent?: AgentName;
+  promptProfile?: PromptProfileId;
   selectedCatalogIds?: string[];
   approvedPlan?: ProjectSpecificationPlan | null;
   requirements?: ProjectRequirements | null;
@@ -243,6 +250,16 @@ export async function* orchestrateBuildWorkflow(opts: {
   if (!project) {
     throw new Error("Project not found.");
   }
+
+  const promptProfile = getBoltPromptProfile(opts.promptProfile);
+  const lockedPaths = normalizeLockedPaths(project.locked_paths);
+  const skippedLockedPaths = new Set<string>();
+  const lockedFilesNotice =
+    lockedPaths.length > 0
+      ? `\nLOCKED FILES (READ-ONLY — DO NOT MODIFY, OVERWRITE, OR DELETE):\n${lockedPaths
+          .map((p) => `- ${p}`)
+          .join("\n")}\n`
+      : "";
 
   const [existingFilesRaw, historySnap, reqDoc] = await Promise.all([
     listProjectFiles(opts.projectId, opts.userId),
@@ -366,6 +383,141 @@ export async function* orchestrateBuildWorkflow(opts: {
   let finalTestSummary: string | null = null;
   let finalSecuritySummary: string | null = null;
 
+  // DISCUSS MODE (read-only advisory chat inspired by bolt.diy discuss-prompt):
+  // Never modifies or creates project files.
+  if (!promptProfile.editsFiles && !opts.onlyAgent) {
+    const t0 = Date.now();
+    const taskId = await recordAgentTask({
+      projectId: opts.projectId,
+      projectName: project.name,
+      userId: opts.userId,
+      conversationId: opts.conversationId,
+      agentName: "Planner",
+      status: "running",
+      summary: "Reviewing workspace in read-only Discuss mode...",
+    });
+    try {
+      const discussResp = await runTextModel({
+        userId: opts.userId,
+        requestedModel: activeModel,
+        systemInstruction: `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}\n\n${promptProfile.systemInstruction}`,
+        prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference})
+
+${projectMemory.formatted}
+${lockedFilesNotice}
+Conversation History:
+${conversationHistoryContext}
+
+User Question (Discuss Mode — DO NOT edit files):
+${opts.prompt}
+
+Existing Workspace Files:
+${existingFilesContext}`,
+        attachments: opts.attachments,
+        allowFailover: opts.allowFailover,
+        geminiOnly: true,
+        includeOpenCode,
+        sessionId: opencodeSessionId,
+        signal: opts.signal,
+      });
+
+      const cleanAnswer = discussResp.text
+        .replace(/<buildora_file[\s\S]*?<\/buildora_file>/gi, "")
+        .replace(/<buildora_file[\s\S]*$/gi, "")
+        .trim();
+
+      totalTokensUsed += discussResp.totalTokens;
+      finalModelUsed = discussResp.modelUsed;
+
+      await recordAiUsage({
+        userId: opts.userId,
+        projectId: opts.projectId,
+        actionType: "agent_discuss",
+        model: discussResp.modelUsed,
+        promptTokens: discussResp.promptTokens,
+        completionTokens: discussResp.completionTokens,
+        totalTokens: discussResp.totalTokens,
+        creditsCost: consumeBuildCredit(),
+      });
+
+      await recordAgentTask({
+        projectId: opts.projectId,
+        projectName: project.name,
+        userId: opts.userId,
+        conversationId: opts.conversationId,
+        agentName: "Planner",
+        status: "completed",
+        summary: "Answered in read-only Discuss mode (0 files modified).",
+        durationMs: Date.now() - t0,
+        existingTaskId: taskId,
+      });
+
+      await db.collection("projects").doc(opts.projectId).update({
+        status: existingFiles.length > 0 ? "ready" : "draft",
+        last_activity_at: nowIso(),
+        updated_at: nowIso(),
+      });
+
+      await db.collection("messages").add({
+        conversation_id: opts.conversationId,
+        project_id: opts.projectId,
+        user_id: opts.userId,
+        role: "assistant",
+        content: cleanAnswer,
+        attachments: [],
+        agent_steps: {
+          messageType: "discuss_answer",
+          promptProfile: "discuss",
+          changedFiles: [],
+        },
+        model_used: finalModelUsed,
+        tokens_used: totalTokensUsed,
+        created_at: nowIso(),
+      });
+
+      yield await emitState(
+        existingFiles.length > 0 ? "PREVIEW_READY" : "DISCOVERY",
+        "Answered in Discuss mode (no files modified).",
+        { changedFiles: [] }
+      );
+      yield {
+        type: "done",
+        data: {
+          jobId: job.id,
+          state: existingFiles.length > 0 ? "PREVIEW_READY" : "DISCOVERY",
+          mode: "discuss",
+          assistantText: cleanAnswer,
+          changedFiles: [],
+          modelUsed: finalModelUsed,
+          totalTokens: totalTokensUsed,
+        },
+      };
+      return;
+    } catch (err) {
+      await recordAgentTask({
+        projectId: opts.projectId,
+        projectName: project.name,
+        userId: opts.userId,
+        conversationId: opts.conversationId,
+        agentName: "Planner",
+        status: "failed",
+        summary: "Discuss mode request failed",
+        errorMessage: err instanceof Error ? err.message : "Discuss error",
+        durationMs: Date.now() - t0,
+        existingTaskId: taskId,
+      });
+      await db
+        .collection("projects")
+        .doc(opts.projectId)
+        .update({
+          status: existingFiles.length > 0 ? "ready" : "draft",
+          updated_at: nowIso(),
+        })
+        .catch(() => {});
+      throw err;
+    }
+  }
+
   // STEP 1: PLANNER AGENT
   let plan: Record<string, unknown> = {};
   if (!opts.onlyAgent || opts.onlyAgent === "Planner") {
@@ -400,12 +552,13 @@ export async function* orchestrateBuildWorkflow(opts: {
         userId: opts.userId,
         requestedModel: activeModel,
         systemInstruction: hasImageAttachments
-          ? `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}\n\n${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${SCREENSHOT_ANALYSIS_RULES}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`
-          : `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}\n\n${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`,
+          ? `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}\n\n${promptProfile.systemInstruction}\n\n${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${SCREENSHOT_ANALYSIS_RULES}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`
+          : `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}\n\n${promptProfile.systemInstruction}\n\n${ANTIGRAVITY_PLANNER_INSTRUCTION}\n\n${plannerWebDesignSkill}${categoryDesignBlock ? `\n\n${categoryDesignBlock}` : ""}`,
         prompt: `Project: ${project.name} (${project.application_type}, ${project.framework}, DB: ${project.database_preference}, Auth required: ${project.auth_required})
 Detected Vertical Category: ${categoryBlueprint.label}
 
 ${projectMemory.formatted}
+${lockedFilesNotice}
 
 Conversation History (previous prompts & turns to preserve continuity):
 ${conversationHistoryContext}
@@ -779,6 +932,10 @@ ${
     });
     const existingByPath = new Set(existingFiles.map((f) => f.path));
     for (const catFile of materializedCatalogFiles) {
+      if (isFileLocked(catFile.path, lockedPaths)) {
+        skippedLockedPaths.add(catFile.path);
+        continue;
+      }
       if (existingByPath.has(catFile.path) && !explicitCatalogIds.includes(catFile.assetRef?.id ?? "")) {
         continue;
       }
@@ -870,6 +1027,8 @@ ${
 
     const systemPrompt = `${BUILDORA_DEVELOPER_SYSTEM_PROMPT}
 
+${promptProfile.systemInstruction}
+
 You are acting as the Buildora AI ${activeAgent} & Full-Stack Engineering Engine.
 ${ANTIGRAVITY_BUILDER_STYLE_RULES}
 
@@ -907,6 +1066,7 @@ Auth Required: ${project.auth_required}
 
 Project Memory Digest (preserve existing design tokens, exports, and components unless replacing):
 ${projectMemory.formatted}
+${lockedFilesNotice}
 
 Conversation History (connect with old prompts & carry forward prior requirements):
 ${conversationHistoryContext}
@@ -949,6 +1109,10 @@ ${existingFilesContext}`;
         return null;
       }
       if (!validateGeneratedFilePath(filePath).allowed) {
+        return null;
+      }
+      if (isFileLocked(filePath, lockedPaths)) {
+        skippedLockedPaths.add(filePath);
         return null;
       }
       if (savedPathsThisTurn.has(filePath)) {
@@ -1339,6 +1503,10 @@ ${existingFilesContext}`;
       for (const group of fileGroups) {
         if (opts.signal?.aborted) break;
         const brokenFile = group.file;
+        if (isFileLocked(brokenFile.path, lockedPaths)) {
+          skippedLockedPaths.add(brokenFile.path);
+          continue;
+        }
         const firstErr = group.errors[0];
         yield {
           type: "agent.status",
@@ -1605,13 +1773,19 @@ ${existingFilesContext}`;
     }
   }
 
-  const formattedAssistantMessage = formatFinalAssistantResponse({
+  const lockedNote =
+    skippedLockedPaths.size > 0
+      ? `\n\n> **Locked files preserved (not modified):** ${Array.from(skippedLockedPaths)
+          .map((p) => `\`${p}\``)
+          .join(", ")}`
+      : "";
+  const formattedAssistantMessage = `${formatFinalAssistantResponse({
     rawAssistantText: finalAssistantSummary,
     changedPaths: finalChangedPaths,
     planSummary: typeof plan.summary === "string" ? plan.summary : null,
     testSummary: finalTestSummary,
     securitySummary: finalSecuritySummary,
-  });
+  })}${lockedNote}`;
 
   const finalState: ArchitectState =
     finalTestSummary && /Found\s+\d+\s+remaining error/i.test(finalTestSummary)

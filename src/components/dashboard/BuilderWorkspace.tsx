@@ -33,10 +33,23 @@ import {
   Minimize2,
   Blocks,
   Sparkles,
+  Crosshair,
+  GitCompareArrows,
+  Lock,
+  Unlock,
   X,
 } from "lucide-react";
 import { GEMINI_DEFAULT_MODEL } from "@/lib/ai/models";
 import { buildAutoFixUserPrompt } from "@/lib/ai/code-repair";
+import {
+  BOLT_PROMPT_PROFILES,
+  formatInspectedElementPrompt,
+  isFileLocked,
+  type PromptProfileId,
+  type StarterStackInfo,
+} from "@/lib/workbench/bolt-features";
+import WorkbenchDiffView from "@/components/dashboard/WorkbenchDiffView";
+import WorkbenchSearchPanel from "@/components/dashboard/WorkbenchSearchPanel";
 import type {
   ArchitectState,
   CatalogAssetRef,
@@ -134,7 +147,12 @@ export default function BuilderWorkspace({
   const [fileSearch, setFileSearch] = useState("");
   const [newFilePath, setNewFilePath] = useState("");
   const [showNewFileInput, setShowNewFileInput] = useState(false);
-  const [rightTab, setRightTab] = useState<"files" | "localhost">("files");
+  const [rightTab, setRightTab] = useState<"files" | "diff" | "search" | "localhost">("files");
+  const [studioDrawerTab, setStudioDrawerTab] = useState<"diff" | "search" | null>(null);
+  const [lockedPaths, setLockedPaths] = useState<string[]>([]);
+  const [starterStack, setStarterStack] = useState<StarterStackInfo | null>(null);
+  const [promptProfile, setPromptProfile] = useState<PromptProfileId>("standard");
+  const [inspectMode, setInspectMode] = useState(false);
 
   const [conversationId, setConversationId] = useState<string>("");
   const [conversations, setConversations] = useState<Array<{ id: string; title: string }>>([]);
@@ -190,7 +208,84 @@ export default function BuilderWorkspace({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
+  const monacoEditorRef = useRef<{
+    revealLineInCenter: (line: number) => void;
+    setPosition: (pos: { lineNumber: number; column: number }) => void;
+    focus: () => void;
+  } | null>(null);
   const autostartConsumedRef = useRef(false);
+
+  const loadLocks = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/projects/${projectId}/locks`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        lockedPaths?: string[];
+        starter?: StarterStackInfo;
+      };
+      setLockedPaths(Array.isArray(data.lockedPaths) ? data.lockedPaths : []);
+      if (data.starter) setStarterStack(data.starter);
+    } catch {
+      // ignore transient error
+    }
+  }, [projectId]);
+
+  const toggleFileLock = useCallback(
+    async (filePath: string) => {
+      const currentlyLocked = isFileLocked(filePath, lockedPaths);
+      try {
+        const res = await fetch(`/api/projects/${projectId}/locks`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: filePath, locked: !currentlyLocked }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { lockedPaths?: string[] };
+        setLockedPaths(Array.isArray(data.lockedPaths) ? data.lockedPaths : []);
+      } catch {
+        // ignore transient error
+      }
+    },
+    [lockedPaths, projectId]
+  );
+
+  const toggleInspectMode = useCallback(() => {
+    setInspectMode((prev) => {
+      const next = !prev;
+      previewIframeRef.current?.contentWindow?.postMessage(
+        { type: "buildora:inspector-toggle", active: next },
+        "*"
+      );
+      return next;
+    });
+  }, []);
+
+  const handleJumpToMatch = useCallback(
+    (filePath: string, line: number) => {
+      const target = files.find((f) => f.path === filePath);
+      if (target) {
+        setActiveFilePath(target.path);
+        setEditorContent(target.content);
+        if (editorOnly) {
+          setRightTab("files");
+          setTimeout(() => {
+            monacoEditorRef.current?.setPosition({ lineNumber: line, column: 1 });
+            monacoEditorRef.current?.revealLineInCenter(line);
+            monacoEditorRef.current?.focus();
+          }, 80);
+        } else {
+          setStudioDrawerTab(null);
+          setPromptInput((prev) =>
+            prev.trim()
+              ? `${prev} @${filePath}:${line} `
+              : `In \`${filePath}\` line ${line}, `
+          );
+          setTimeout(() => promptTextareaRef.current?.focus(), 60);
+        }
+      }
+    },
+    [files, editorOnly]
+  );
 
   const loadLocalhostStatus = useCallback(async () => {
     try {
@@ -245,6 +340,7 @@ export default function BuilderWorkspace({
   const loadDiagnostics = useCallback(async () => {
     setPreviewLoading(true);
     setRuntimeError(null);
+    setInspectMode(false);
     try {
       const res = await fetch(`/api/projects/${projectId}/preview?mode=diagnostics`, {
         cache: "no-store",
@@ -303,11 +399,12 @@ export default function BuilderWorkspace({
       void loadConversation();
       void loadDiagnostics();
       void loadLocalhostStatus();
+      void loadLocks();
     });
     return () => {
       active = false;
     };
-  }, [loadFiles, loadConversation, loadDiagnostics, loadLocalhostStatus]);
+  }, [loadFiles, loadConversation, loadDiagnostics, loadLocalhostStatus, loadLocks]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -318,6 +415,20 @@ export default function BuilderWorkspace({
           return;
         }
         setRuntimeError(msg);
+      } else if (event.data?.type === "buildora:element-selected") {
+        const refText = formatInspectedElementPrompt({
+          tag: String(event.data.tag || "div"),
+          id: String(event.data.id || ""),
+          classes: String(event.data.classes || ""),
+          text: String(event.data.text || ""),
+          selector: String(event.data.selector || ""),
+        });
+        setInspectMode(false);
+        setMobilePane("chat");
+        setPromptInput((prev) => (prev.trim() ? `${prev.trim()} ${refText}` : refText));
+        setTimeout(() => promptTextareaRef.current?.focus(), 60);
+      } else if (event.data?.type === "buildora:inspector-cancelled") {
+        setInspectMode(false);
       }
     };
     window.addEventListener("message", onMessage);
@@ -608,6 +719,7 @@ export default function BuilderWorkspace({
             prompt: effectivePrompt,
             model: GEMINI_DEFAULT_MODEL,
             allowFailover: true,
+            promptProfile,
             selectedCatalogIds: selectedCatalog.map((c) => c.id),
             attachments: sentAttachments,
           }),
@@ -675,6 +787,7 @@ export default function BuilderWorkspace({
       runLocalhostAction,
       refreshImageQuota,
       selectedCatalog,
+      promptProfile,
     ]
   );
 
@@ -684,8 +797,9 @@ export default function BuilderWorkspace({
       const effectivePrompt = rawPrompt.trim() || (hasImages ? DEFAULT_IMAGE_PROMPT : "");
       if (!effectivePrompt || !conversationId || streaming || architectBusy) return;
 
-      // Screenshots, Auto-Fix, or explicit Auto-Build go straight to streaming generation.
+      // Discuss mode, screenshots, Auto-Fix, or explicit Auto-Build go straight to streaming endpoint.
       if (
+        promptProfile === "discuss" ||
         autoBuildMode ||
         hasImages ||
         /^Auto-fix the following error/i.test(effectivePrompt)
@@ -743,6 +857,7 @@ export default function BuilderWorkspace({
       selectedCatalog,
       sendPrompt,
       loadConversation,
+      promptProfile,
     ]
   );
 
@@ -1377,6 +1492,23 @@ export default function BuilderWorkspace({
                     >
                       {autoBuildMode ? "Auto-Build" : "Plan First"}
                     </button>
+                    <select
+                      value={promptProfile}
+                      onChange={(e) => setPromptProfile(e.target.value as PromptProfileId)}
+                      aria-label="Prompt profile"
+                      title="Select AI Prompt Profile (Standard, Concise, Diligent, or read-only Discuss)"
+                      className={`rounded-full px-2 py-1 text-[10px] font-medium border transition-colors cursor-pointer focus:outline-none ${
+                        promptProfile === "discuss"
+                          ? "bg-amber-50 text-amber-900 border-amber-200"
+                          : "bg-[#F3F4F6] text-[#374151] border-transparent hover:bg-[#E5E7EB]"
+                      }`}
+                    >
+                      {BOLT_PROMPT_PROFILES.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.shortLabel}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   {streaming ? (
@@ -1462,13 +1594,64 @@ export default function BuilderWorkspace({
 
               <div className="flex items-center gap-1 shrink-0">
                 {!fullWebsiteView && (
-                  <Link
-                    href={`/dashboard/library?project=${projectId}`}
-                    className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827]"
-                    title="Open project files in Library"
-                  >
-                    <Library className="w-3.5 h-3.5" />
-                  </Link>
+                  <>
+                    <button
+                      type="button"
+                      disabled={!hasPreviewEntry}
+                      onClick={toggleInspectMode}
+                      className={`p-1.5 rounded-full border cursor-pointer disabled:opacity-40 transition-colors ${
+                        inspectMode
+                          ? "bg-[#0D343E] border-[#0D343E] text-white"
+                          : "border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827]"
+                      }`}
+                      title={
+                        inspectMode
+                          ? "Inspect mode active — click an element in preview (Esc to cancel)"
+                          : "Inspect element in preview to target edits in chat"
+                      }
+                      aria-label="Inspect preview element"
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStudioDrawerTab((t) => (t === "diff" ? null : "diff"))}
+                      className={`p-1.5 rounded-full border cursor-pointer transition-colors ${
+                        studioDrawerTab === "diff"
+                          ? "bg-[#111827] border-[#111827] text-white"
+                          : "border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827]"
+                      }`}
+                      title="Inspect line-by-line diff against snapshots"
+                      aria-label="Open diff viewer"
+                    >
+                      <GitCompareArrows className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStudioDrawerTab((t) => (t === "search" ? null : "search"))}
+                      className={`relative p-1.5 rounded-full border cursor-pointer transition-colors ${
+                        studioDrawerTab === "search"
+                          ? "bg-[#111827] border-[#111827] text-white"
+                          : "border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827]"
+                      }`}
+                      title="Search project files & manage file locks"
+                      aria-label="Open project search and file locks"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      {lockedPaths.length > 0 && (
+                        <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-amber-500 text-white text-[8px] font-bold flex items-center justify-center">
+                          {lockedPaths.length}
+                        </span>
+                      )}
+                    </button>
+                    <Link
+                      href={`/dashboard/library?project=${projectId}`}
+                      className="p-1.5 rounded-full border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827]"
+                      title="Open project files in Library"
+                    >
+                      <Library className="w-3.5 h-3.5" />
+                    </Link>
+                  </>
                 )}
                 <button
                   type="button"
@@ -1589,10 +1772,89 @@ export default function BuilderWorkspace({
 
             <div
               ref={previewStageRef}
-              className={`flex-1 bg-[#F3F4F6] flex items-center justify-center overflow-hidden ${
+              className={`relative flex-1 bg-[#F3F4F6] flex items-center justify-center overflow-hidden ${
                 fullWebsiteView ? "p-0" : "p-2.5"
               }`}
             >
+              {inspectMode && !fullWebsiteView && (
+                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-[#0D343E] text-white px-3.5 py-1 text-[11px] font-medium shadow-md flex items-center gap-2">
+                  <Crosshair className="w-3 h-3" />
+                  <span>Click any element in preview to target it in chat</span>
+                  <button
+                    type="button"
+                    onClick={toggleInspectMode}
+                    className="text-white/75 hover:text-white cursor-pointer"
+                    aria-label="Exit inspect mode"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
+              {studioDrawerTab && !fullWebsiteView && (
+                <div className="absolute inset-2 z-30 rounded-2xl border border-[#E5E7EB] bg-white shadow-xl flex flex-col overflow-hidden">
+                  <div className="px-3 py-2 border-b border-[#E5E7EB] bg-[#FAFAFB] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1 bg-[#F3F4F6] rounded-full p-0.5 text-[11px] font-medium">
+                      <button
+                        type="button"
+                        onClick={() => setStudioDrawerTab("diff")}
+                        className={`px-3 py-1 rounded-full cursor-pointer ${
+                          studioDrawerTab === "diff"
+                            ? "bg-white text-[#111827] shadow-2xs"
+                            : "text-[#6B7280]"
+                        }`}
+                      >
+                        Diff Viewer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStudioDrawerTab("search")}
+                        className={`px-3 py-1 rounded-full cursor-pointer ${
+                          studioDrawerTab === "search"
+                            ? "bg-white text-[#111827] shadow-2xs"
+                            : "text-[#6B7280]"
+                        }`}
+                      >
+                        Search &amp; Locks ({lockedPaths.length})
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {starterStack && (
+                        <span className="hidden sm:inline-flex items-center rounded-full bg-[#0D343E]/10 text-[#0D343E] px-2.5 py-0.5 text-[10px] font-medium">
+                          {starterStack.label}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setStudioDrawerTab(null)}
+                        className="p-1.5 rounded-full hover:bg-[#E5E7EB] text-[#4B5563] cursor-pointer"
+                        aria-label="Close workbench drawer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex-1 min-h-0">
+                    {studioDrawerTab === "diff" ? (
+                      <WorkbenchDiffView
+                        projectId={projectId}
+                        files={files}
+                        activeFilePath={activeFilePath}
+                        lockedPaths={lockedPaths}
+                        onToggleLock={(p) => void toggleFileLock(p)}
+                        onSelectFile={(p) => handleJumpToMatch(p, 1)}
+                      />
+                    ) : (
+                      <WorkbenchSearchPanel
+                        files={files}
+                        lockedPaths={lockedPaths}
+                        onToggleLock={(p) => void toggleFileLock(p)}
+                        onJumpToMatch={handleJumpToMatch}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
               {!hasPreviewEntry ? (
                 <div className="w-full h-full bg-white rounded-2xl border border-[#E5E7EB] shadow-sm flex items-center justify-center p-6 text-center">
                   {streaming ? (
@@ -1705,6 +1967,28 @@ export default function BuilderWorkspace({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setRightTab("diff")}
+                  className={`px-3 py-1 rounded-full cursor-pointer transition-colors ${
+                    rightTab === "diff"
+                      ? "bg-white text-[#111827] shadow-2xs"
+                      : "text-[#6B7280]"
+                  }`}
+                >
+                  Diff
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightTab("search")}
+                  className={`px-3 py-1 rounded-full cursor-pointer transition-colors ${
+                    rightTab === "search"
+                      ? "bg-white text-[#111827] shadow-2xs"
+                      : "text-[#6B7280]"
+                  }`}
+                >
+                  Search{lockedPaths.length > 0 ? ` (${lockedPaths.length}🔒)` : ""}
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setRightTab("localhost");
                     void loadLocalhostStatus();
@@ -1743,7 +2027,27 @@ export default function BuilderWorkspace({
             </div>
           </div>
 
-          {rightTab === "localhost" ? (
+          {rightTab === "diff" ? (
+            <div className="flex-1 min-h-0">
+              <WorkbenchDiffView
+                projectId={projectId}
+                files={files}
+                activeFilePath={activeFilePath}
+                lockedPaths={lockedPaths}
+                onToggleLock={(p) => void toggleFileLock(p)}
+                onSelectFile={(p) => handleJumpToMatch(p, 1)}
+              />
+            </div>
+          ) : rightTab === "search" ? (
+            <div className="flex-1 min-h-0">
+              <WorkbenchSearchPanel
+                files={files}
+                lockedPaths={lockedPaths}
+                onToggleLock={(p) => void toggleFileLock(p)}
+                onJumpToMatch={handleJumpToMatch}
+              />
+            </div>
+          ) : rightTab === "localhost" ? (
             <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
               {localhostState?.supported === false ? (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
@@ -1891,9 +2195,31 @@ export default function BuilderWorkspace({
                             <div className="flex items-center gap-1.5 min-w-0">
                               <FileCode2 className="w-3 h-3 shrink-0 opacity-75" />
                               <span className="truncate">{file.path}</span>
+                              {isFileLocked(file.path, lockedPaths) && (
+                                <Lock className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                              )}
                               {isDirty && <span className="text-amber-400">●</span>}
                             </div>
                             <div className="hidden group-hover:flex items-center gap-1 shrink-0 ml-1">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void toggleFileLock(file.path);
+                                }}
+                                title={
+                                  isFileLocked(file.path, lockedPaths)
+                                    ? "Unlock file"
+                                    : "Lock file against AI edits"
+                                }
+                                className="hover:text-amber-300 cursor-pointer"
+                              >
+                                {isFileLocked(file.path, lockedPaths) ? (
+                                  <Lock className="w-3 h-3 text-amber-400" />
+                                ) : (
+                                  <Unlock className="w-3 h-3" />
+                                )}
+                              </button>
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -1929,7 +2255,30 @@ export default function BuilderWorkspace({
                 <div className={`${showFileTree ? "col-span-7" : "col-span-12"} flex flex-col min-h-0 bg-[#1e1e1e]`}>
                   <div className="px-3 py-1.5 bg-[#111827] text-[#E5E7EB] text-[10px] font-mono flex items-center justify-between border-b border-white/10">
                     <span className="truncate">{activeFilePath || "No file selected"}</span>
-                    <span className="uppercase">{currentFile?.language ?? "plaintext"}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {activeFilePath && (
+                        <button
+                          type="button"
+                          onClick={() => void toggleFileLock(activeFilePath)}
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-sans cursor-pointer ${
+                            isFileLocked(activeFilePath, lockedPaths)
+                              ? "bg-amber-500/20 text-amber-300"
+                              : "bg-white/10 hover:bg-white/20 text-white"
+                          }`}
+                        >
+                          {isFileLocked(activeFilePath, lockedPaths) ? (
+                            <>
+                              <Lock className="w-2.5 h-2.5" /> Locked
+                            </>
+                          ) : (
+                            <>
+                              <Unlock className="w-2.5 h-2.5" /> Lock
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <span className="uppercase">{currentFile?.language ?? "plaintext"}</span>
+                    </div>
                   </div>
                   <div className="flex-1 min-h-0">
                     <MonacoEditor
@@ -1943,8 +2292,9 @@ export default function BuilderWorkspace({
                         configureMonacoDefaults(monaco);
                         syncMonacoWorkspaceLibs(monaco, files, activeFilePath);
                       }}
-                      onMount={(_editor, monaco) => {
+                      onMount={(editor, monaco) => {
                         monacoRef.current = monaco;
+                        monacoEditorRef.current = editor;
                         configureMonacoDefaults(monaco);
                         syncMonacoWorkspaceLibs(monaco, files, activeFilePath);
                       }}

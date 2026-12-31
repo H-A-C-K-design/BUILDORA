@@ -82,6 +82,7 @@ export interface FirestoreProject {
   production_url: string | null;
   is_featured_on_home: boolean;
   file_count: number;
+  locked_paths?: string[];
   last_activity_at: string;
   created_at: string;
   updated_at: string;
@@ -349,6 +350,25 @@ export async function getOwnedProject(
   const data = doc.data() as Omit<FirestoreProject, "id">;
   if (data.user_id !== userId) return null;
   return { id: doc.id, ...data };
+}
+
+export async function setProjectLockedPaths(
+  projectId: string,
+  userId: string,
+  lockedPaths: string[]
+): Promise<string[]> {
+  const db = getAdminDb();
+  const ref = db.collection("projects").doc(projectId);
+  const doc = await ref.get();
+  if (!doc.exists) return [];
+  const data = doc.data() as Omit<FirestoreProject, "id">;
+  if (data.user_id !== userId) return [];
+  const unique = Array.from(new Set(lockedPaths)).sort((a, b) => a.localeCompare(b));
+  await ref.update({
+    locked_paths: unique,
+    updated_at: nowIso(),
+  });
+  return unique;
 }
 
 export async function listProjectFiles(

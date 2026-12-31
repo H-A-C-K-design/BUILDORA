@@ -396,6 +396,122 @@ function buildErrorBridgeScript(): string {
         message: msg
       }, "*");
     });
+
+    (function () {
+      var inspectorActive = false;
+      var hoveredEl = null;
+      var overlay = null;
+      var badge = null;
+
+      function ensureOverlay() {
+        if (overlay) return;
+        overlay = document.createElement("div");
+        overlay.setAttribute("data-buildora-inspector", "true");
+        overlay.style.cssText = "position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #0D343E;background:rgba(13,52,62,0.12);border-radius:4px;display:none;transition:all 60ms ease;";
+        badge = document.createElement("div");
+        badge.setAttribute("data-buildora-inspector", "true");
+        badge.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;background:#0D343E;color:#fff;font:600 10px/1.2 monospace;padding:3px 6px;border-radius:4px;display:none;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;";
+        document.documentElement.appendChild(overlay);
+        document.documentElement.appendChild(badge);
+      }
+
+      function hideOverlay() {
+        if (overlay) overlay.style.display = "none";
+        if (badge) badge.style.display = "none";
+        hoveredEl = null;
+      }
+
+      function computeSelector(el) {
+        if (!el || el.nodeType !== 1) return "";
+        if (el.id) return "#" + el.id;
+        var parts = [];
+        var curr = el;
+        var depth = 0;
+        while (curr && curr.nodeType === 1 && curr.tagName !== "HTML" && depth < 4) {
+          var part = curr.tagName.toLowerCase();
+          if (curr.id) {
+            parts.unshift("#" + curr.id);
+            break;
+          }
+          var cls = typeof curr.className === "string"
+            ? curr.className.trim().split(/\\s+/).filter(Boolean).slice(0, 2)
+            : [];
+          if (cls.length) part += "." + cls.join(".");
+          parts.unshift(part);
+          curr = curr.parentElement;
+          depth += 1;
+        }
+        return parts.join(" > ");
+      }
+
+      function setInspector(active) {
+        inspectorActive = Boolean(active);
+        if (inspectorActive) {
+          ensureOverlay();
+          document.documentElement.style.cursor = "crosshair";
+        } else {
+          hideOverlay();
+          document.documentElement.style.cursor = "";
+        }
+      }
+
+      window.addEventListener("message", function (event) {
+        if (event.data && event.data.type === "buildora:inspector-toggle") {
+          setInspector(Boolean(event.data.active));
+        }
+      });
+
+      document.addEventListener("mousemove", function (event) {
+        if (!inspectorActive) return;
+        var target = event.target;
+        if (!target || target.getAttribute && target.getAttribute("data-buildora-inspector")) return;
+        if (target === document.documentElement || target === document.body) {
+          hideOverlay();
+          return;
+        }
+        hoveredEl = target;
+        ensureOverlay();
+        var rect = target.getBoundingClientRect();
+        overlay.style.display = "block";
+        overlay.style.top = rect.top + "px";
+        overlay.style.left = rect.left + "px";
+        overlay.style.width = rect.width + "px";
+        overlay.style.height = rect.height + "px";
+
+        var label = target.tagName.toLowerCase() + (target.id ? "#" + target.id : "");
+        var cls = typeof target.className === "string" ? target.className.trim().split(/\\s+/).filter(Boolean).slice(0, 2).join(".") : "";
+        if (cls) label += "." + cls;
+        badge.textContent = label;
+        badge.style.display = "block";
+        badge.style.left = Math.max(4, Math.min(rect.left, window.innerWidth - 220)) + "px";
+        badge.style.top = Math.max(4, rect.top > 24 ? rect.top - 22 : rect.bottom + 4) + "px";
+      }, true);
+
+      document.addEventListener("click", function (event) {
+        if (!inspectorActive) return;
+        event.preventDefault();
+        event.stopPropagation();
+        var el = hoveredEl || event.target;
+        if (!el || el.nodeType !== 1) return;
+        var info = {
+          type: "buildora:element-selected",
+          tag: el.tagName.toLowerCase(),
+          id: el.id || "",
+          classes: typeof el.className === "string" ? el.className.trim().slice(0, 140) : "",
+          text: String(el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 80),
+          selector: computeSelector(el)
+        };
+        setInspector(false);
+        window.parent && window.parent.postMessage(info, "*");
+      }, true);
+
+      document.addEventListener("keydown", function (event) {
+        if (inspectorActive && event.key === "Escape") {
+          setInspector(false);
+          window.parent && window.parent.postMessage({ type: "buildora:inspector-cancelled" }, "*");
+        }
+      });
+    })();
   </script>`;
 }
 
